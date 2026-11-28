@@ -26,6 +26,7 @@ import {
 import { generateBlogBanner, generatePixelAvatar } from "../utils/pixelAvatar";
 import ContextualTipToast, { emitContextualTip } from "../components/ContextualTipToast";
 import TagComposer from "../components/Editor/TagComposer";
+import { normalizeCanonicalUrl } from "../../lib/canonicalUrl";
 
 function escapeExportHtml(value) {
     return String(value || "").replace(
@@ -790,6 +791,8 @@ export default function WritePage({ slugid }) {
     // frozen by the server once the post has been public even once.
     const [secret, setSecret] = useState(false);
     const [memberOnly, setMemberOnly] = useState(false);
+    // Optional cross-post canonical: where this story was first published.
+    const [canonicalUrl, setCanonicalUrl] = useState("");
     const [ownerCanMarkMemberOnly, setOwnerCanMarkMemberOnly] = useState(null);
     // Sub-pages/canvases already on a post that's being switched to secret. They can't
     // come along, so the author (or a co-author) is told before they publish rather
@@ -897,7 +900,8 @@ export default function WritePage({ slugid }) {
     const titleWords = (title || "").trim().split(/\s+/).filter(Boolean).length;
     const titleValid = titleWords >= 2;
     const bodyValid = wordCount >= 20;
-    const canPublishNow = titleValid && bodyValid;
+    const canonicalCheck = normalizeCanonicalUrl(canonicalUrl);
+    const canPublishNow = titleValid && bodyValid && canonicalCheck.ok;
 
     const [conflict, setConflict] = useState(null); // { message, currentVersion, status }
     const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -1674,6 +1678,7 @@ export default function WritePage({ slugid }) {
                 if (cloud.published_as) setPublishAs(cloud.published_as);
                 setSecret(!!cloud.secret);
                 setMemberOnly(!!cloud.member_only);
+                setCanonicalUrl(cloud.canonical_url || "");
                 setOwnerCanMarkMemberOnly(!!cloud.can_mark_member_only);
                 setCollectionId(cloud.collection_id || null);
                 if (cloud.status === "published") {
@@ -2525,6 +2530,7 @@ export default function WritePage({ slugid }) {
             slug: pendingSlugRef.current || slug,
             secret,
             memberOnly,
+            canonicalUrl: canonicalUrl.trim(),
             ...overrides,
         });
     // Capture a baseline once the blog has finished loading.
@@ -2707,6 +2713,7 @@ export default function WritePage({ slugid }) {
                     lastKnownUpdatedAt: syncedUpdatedAt || lastKnownUpdatedAt,
                     secret,
                     member_only: memberOnly,
+                    canonicalUrl: canonicalUrl.trim(),
                 }),
             });
 
@@ -2800,7 +2807,12 @@ export default function WritePage({ slugid }) {
                     body: JSON.stringify({ blogId }),
                     keepalive: true,
                 }).catch(() => {});
-                window.location.replace(destination);
+                // Only the publisher's own landing carries the flag; the URL shared
+                // with collaborators above stays clean. The reader page strips it.
+                const flag = isPublished ? "updated" : "new";
+                window.location.replace(
+                    `${destination}${destination.includes("?") ? "&" : "?"}published=${flag}`,
+                );
                 return;
             }
 
@@ -3335,7 +3347,8 @@ export default function WritePage({ slugid }) {
                             return (
                                 <>
                                     <div
-                                        className="flex items-stretch rounded-full overflow-hidden"
+                                        className="lix-publish-split flex items-stretch rounded-full overflow-hidden"
+                                        data-disabled={!canPublish}
                                         style={{
                                             background:
                                                 "linear-gradient(135deg, #9b7bf7 0%, #8b6ae6 100%)",
@@ -3369,15 +3382,31 @@ export default function WritePage({ slugid }) {
                                             disabled={!canPublish}
                                             className="px-4 py-1.5 text-white font-semibold text-[13px] transition-colors flex items-center gap-1.5 disabled:cursor-not-allowed hover:bg-black/10 active:bg-black/20"
                                         >
-                                            <ion-icon
-                                                name={
-                                                    isPublished
-                                                        ? "cloud-upload-outline"
-                                                        : "send-outline"
-                                                }
-                                                style={{ fontSize: "14px" }}
-                                            />
-                                            {isPublished ? "Update" : "Publish"}
+                                            {(() => {
+                                                // Name what the click will actually do: a published
+                                                // post with no edits only opens the live story.
+                                                const upToDate =
+                                                    isPublished && hasNoChanges();
+                                                return (
+                                                    <>
+                                                        <ion-icon
+                                                            name={
+                                                                upToDate
+                                                                    ? "open-outline"
+                                                                    : isPublished
+                                                                      ? "sync-outline"
+                                                                      : "rocket-outline"
+                                                            }
+                                                            style={{ fontSize: "15px" }}
+                                                        />
+                                                        {upToDate
+                                                            ? "View"
+                                                            : isPublished
+                                                              ? "Update"
+                                                              : "Publish"}
+                                                    </>
+                                                );
+                                            })()}
                                         </button>
                                         <button
                                             type="button"
@@ -3501,7 +3530,7 @@ export default function WritePage({ slugid }) {
                                                         }}
                                                     >
                                                         <ion-icon
-                                                            name="cloud-upload-outline"
+                                                            name="sync-outline"
                                                             style={{
                                                                 fontSize:
                                                                     "15px",
@@ -3523,7 +3552,7 @@ export default function WritePage({ slugid }) {
                                                             }}
                                                         >
                                                             <ion-icon
-                                                                name="send-outline"
+                                                                name="rocket-outline"
                                                                 style={{
                                                                     fontSize:
                                                                         "15px",
@@ -4628,12 +4657,12 @@ export default function WritePage({ slugid }) {
                                                         e.preventDefault();
                                                 }}
                                                 placeholder="Blog title..."
-                                                className={`w-full bg-transparent text-[2em] font-extrabold outline-none placeholder-[var(--text-faint)] mb-1 leading-tight resize-none overflow-hidden min-h-[1.2em] ${aiTitleKey > 0 ? "text-transparent" : ""}`}
+                                                className={`w-full bg-transparent text-[32px] sm:text-[40px] font-extrabold outline-none placeholder-[var(--text-faint)] mb-1 leading-tight resize-none overflow-hidden min-h-[1.2em] ${aiTitleKey > 0 ? "text-transparent" : ""}`}
                                                 rows={1}
                                             />
                                             {aiTitleKey > 0 && title && (
                                                 <div
-                                                    className="absolute inset-0 pointer-events-none text-[2em] font-extrabold leading-tight flex flex-wrap items-start"
+                                                    className="absolute inset-0 pointer-events-none text-[32px] sm:text-[40px] font-extrabold leading-tight flex flex-wrap items-start"
                                                     key={aiTitleKey}
                                                 >
                                                     {title
@@ -5444,6 +5473,47 @@ export default function WritePage({ slugid }) {
                         </div>
                     )}
 
+                    {/* Canonical URL — credit the original when cross-posting */}
+                    <div>
+                        <label
+                            htmlFor="lix-canonical-url"
+                            className="text-[12px] font-medium mb-1 block"
+                            style={{ color: "var(--text-muted)" }}
+                        >
+                            Canonical URL{" "}
+                            <span className="font-normal" style={{ color: "var(--text-faint)" }}>
+                                — optional
+                            </span>
+                        </label>
+                        <input
+                            id="lix-canonical-url"
+                            type="url"
+                            inputMode="url"
+                            value={canonicalUrl}
+                            onChange={(e) => setCanonicalUrl(e.target.value)}
+                            placeholder="https://your-site.com/original-post"
+                            aria-invalid={!canonicalCheck.ok}
+                            aria-describedby="lix-canonical-help"
+                            className="w-full px-3 py-2 rounded-lg text-[13px] outline-none transition-colors"
+                            style={{
+                                backgroundColor: "var(--input-bg)",
+                                border: `1px solid ${canonicalCheck.ok ? "var(--input-border)" : "#ef4444"}`,
+                                color: "var(--text-primary)",
+                            }}
+                        />
+                        <p
+                            id="lix-canonical-help"
+                            className="mt-1.5 text-[11px] leading-snug"
+                            style={{ color: canonicalCheck.ok ? "var(--text-faint)" : "#ef4444" }}
+                        >
+                            {!canonicalCheck.ok
+                                ? canonicalCheck.error
+                                : canonicalCheck.value
+                                  ? "Search engines will credit the original. This story stays readable here but is left out of the LixBlogs sitemap."
+                                  : "Published this elsewhere first? Paste the original link so search engines credit it."}
+                        </p>
+                    </div>
+
                     {/* Punchline (subtitle) — shown under the title on the published blog */}
                     <div>
                         <label
@@ -5873,15 +5943,27 @@ export default function WritePage({ slugid }) {
                                 else handlePublish();
                             }}
                             disabled={!canPublishNow || publishing || (isPublished && hasNoChanges())}
-                            className="w-full py-2.5 bg-[#9b7bf7] text-white font-bold rounded-xl text-[13px] hover:bg-[#b69aff] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="lix-publish-cta w-full py-3 text-white font-bold rounded-xl text-[14px] flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                            {publishing
-                                ? isPublished
-                                    ? "Updating..."
-                                    : "Publishing..."
-                                : isPublished
-                                  ? "Update now"
-                                  : "Publish now"}
+                            {publishing ? (
+                                <>
+                                    <span className="lix-publish-spinner" aria-hidden="true" />
+                                    {isPublished ? "Updating your story…" : "Publishing your story…"}
+                                </>
+                            ) : isPublished && hasNoChanges() ? (
+                                <>
+                                    <ion-icon name="checkmark-circle-outline" style={{ fontSize: "17px" }} />
+                                    Up to date
+                                </>
+                            ) : (
+                                <>
+                                    <ion-icon
+                                        name={isPublished ? "sync-outline" : "rocket-outline"}
+                                        style={{ fontSize: "17px" }}
+                                    />
+                                    {isPublished ? "Update story" : "Publish story"}
+                                </>
+                            )}
                         </button>
                         {!canPublishNow && !publishing && !(isPublished && hasNoChanges()) && (
                             <div
@@ -5893,7 +5975,9 @@ export default function WritePage({ slugid }) {
                                     boxShadow: "var(--shadow-sm)",
                                 }}
                             >
-                                {!titleValid && !bodyValid
+                                {!canonicalCheck.ok
+                                    ? "Fix the canonical URL to publish"
+                                    : !titleValid && !bodyValid
                                     ? "Title needs at least 2 words and body at least 20 words"
                                     : !titleValid
                                       ? "Title must have at least 2 words to publish"
