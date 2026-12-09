@@ -25,6 +25,7 @@ import {
 } from "../utils/mediaUploadQueue";
 import { generateBlogBanner, generatePixelAvatar } from "../utils/pixelAvatar";
 import ContextualTipToast, { emitContextualTip } from "../components/ContextualTipToast";
+import TagComposer from "../components/Editor/TagComposer";
 import { normalizeCanonicalUrl } from "../../lib/canonicalUrl";
 
 function escapeExportHtml(value) {
@@ -101,29 +102,6 @@ function BufferedSlugInput({ value, disabled, onCommit, onDraftChange }) {
             className="flex-1 min-w-0 bg-transparent outline-none disabled:cursor-not-allowed"
             style={{ color: "var(--text-primary)" }}
             placeholder="my-post"
-        />
-    );
-}
-
-function BufferedTagInput({ onAdd }) {
-    const [value, setValue] = useState("");
-    return (
-        <input
-            type="text"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                if (onAdd(value)) setValue("");
-            }}
-            placeholder="Add a tag, press Enter..."
-            className="w-full rounded-lg px-3 py-2 outline-none text-[13px] transition-colors"
-            style={{
-                backgroundColor: "var(--input-bg)",
-                color: "var(--text-primary)",
-                border: "1px solid var(--input-border)",
-            }}
         />
     );
 }
@@ -1897,6 +1875,16 @@ export default function WritePage({ slugid }) {
         [],
     );
 
+    // Topics are edited in the writing area; close the panel and jump there.
+    const focusTopicComposer = useCallback(() => {
+        setShowPublishPanel(false);
+        requestAnimationFrame(() => {
+            const input = document.getElementById("lix-topic-input");
+            input?.scrollIntoView({ block: "center", behavior: "smooth" });
+            input?.focus({ preventScroll: true });
+        });
+    }, []);
+
     // Count words from blocks (handles both array and JSON string)
     const computeWordCount = useCallback((content) => {
         let blocks = content;
@@ -2819,7 +2807,12 @@ export default function WritePage({ slugid }) {
                     body: JSON.stringify({ blogId }),
                     keepalive: true,
                 }).catch(() => {});
-                window.location.replace(destination);
+                // Only the publisher's own landing carries the flag; the URL shared
+                // with collaborators above stays clean. The reader page strips it.
+                const flag = isPublished ? "updated" : "new";
+                window.location.replace(
+                    `${destination}${destination.includes("?") ? "&" : "?"}published=${flag}`,
+                );
                 return;
             }
 
@@ -3354,7 +3347,8 @@ export default function WritePage({ slugid }) {
                             return (
                                 <>
                                     <div
-                                        className="flex items-stretch rounded-full overflow-hidden"
+                                        className="lix-publish-split flex items-stretch rounded-full overflow-hidden"
+                                        data-disabled={!canPublish}
                                         style={{
                                             background:
                                                 "linear-gradient(135deg, #9b7bf7 0%, #8b6ae6 100%)",
@@ -3388,15 +3382,31 @@ export default function WritePage({ slugid }) {
                                             disabled={!canPublish}
                                             className="px-4 py-1.5 text-white font-semibold text-[13px] transition-colors flex items-center gap-1.5 disabled:cursor-not-allowed hover:bg-black/10 active:bg-black/20"
                                         >
-                                            <ion-icon
-                                                name={
-                                                    isPublished
-                                                        ? "cloud-upload-outline"
-                                                        : "send-outline"
-                                                }
-                                                style={{ fontSize: "14px" }}
-                                            />
-                                            {isPublished ? "Update" : "Publish"}
+                                            {(() => {
+                                                // Name what the click will actually do: a published
+                                                // post with no edits only opens the live story.
+                                                const upToDate =
+                                                    isPublished && hasNoChanges();
+                                                return (
+                                                    <>
+                                                        <ion-icon
+                                                            name={
+                                                                upToDate
+                                                                    ? "open-outline"
+                                                                    : isPublished
+                                                                      ? "sync-outline"
+                                                                      : "rocket-outline"
+                                                            }
+                                                            style={{ fontSize: "15px" }}
+                                                        />
+                                                        {upToDate
+                                                            ? "View"
+                                                            : isPublished
+                                                              ? "Update"
+                                                              : "Publish"}
+                                                    </>
+                                                );
+                                            })()}
                                         </button>
                                         <button
                                             type="button"
@@ -3520,7 +3530,7 @@ export default function WritePage({ slugid }) {
                                                         }}
                                                     >
                                                         <ion-icon
-                                                            name="cloud-upload-outline"
+                                                            name="sync-outline"
                                                             style={{
                                                                 fontSize:
                                                                     "15px",
@@ -3542,7 +3552,7 @@ export default function WritePage({ slugid }) {
                                                             }}
                                                         >
                                                             <ion-icon
-                                                                name="send-outline"
+                                                                name="rocket-outline"
                                                                 style={{
                                                                     fontSize:
                                                                         "15px",
@@ -3686,7 +3696,7 @@ export default function WritePage({ slugid }) {
                                 )
                                 ?.focus()
                         }
-                        onChangeTopics={() => setShowPublishPanel(true)}
+                        onChangeTopics={focusTopicComposer}
                         onRevisionHistory={() => {}}
                         onMoreSettings={() => setShowPublishPanel(true)}
                     />
@@ -4647,12 +4657,12 @@ export default function WritePage({ slugid }) {
                                                         e.preventDefault();
                                                 }}
                                                 placeholder="Blog title..."
-                                                className={`w-full bg-transparent text-[2em] font-extrabold outline-none placeholder-[var(--text-faint)] mb-1 leading-tight resize-none overflow-hidden min-h-[1.2em] ${aiTitleKey > 0 ? "text-transparent" : ""}`}
+                                                className={`w-full bg-transparent text-[32px] sm:text-[40px] font-extrabold outline-none placeholder-[var(--text-faint)] mb-1 leading-tight resize-none overflow-hidden min-h-[1.2em] ${aiTitleKey > 0 ? "text-transparent" : ""}`}
                                                 rows={1}
                                             />
                                             {aiTitleKey > 0 && title && (
                                                 <div
-                                                    className="absolute inset-0 pointer-events-none text-[2em] font-extrabold leading-tight flex flex-wrap items-start"
+                                                    className="absolute inset-0 pointer-events-none text-[32px] sm:text-[40px] font-extrabold leading-tight flex flex-wrap items-start"
                                                     key={aiTitleKey}
                                                 >
                                                     {title
@@ -4842,6 +4852,14 @@ export default function WritePage({ slugid }) {
                                                 until a slot frees up.
                                             </div>
                                         )}
+                                        {/* Topics live in the writing flow, right under the title. */}
+                                        <TagComposer
+                                            tags={tags}
+                                            onAdd={addTag}
+                                            onRemove={removeTag}
+                                            title={title}
+                                            disabled={roomFull}
+                                        />
                                         <div className="min-h-[60vh] mt-6 pb-[100px] relative">
                                             <BlockNoteEditor
                                                 ref={editorRef}
@@ -5532,37 +5550,42 @@ export default function WritePage({ slugid }) {
                         </p>
                     </div>
 
-                    {/* Tags */}
+                    {/* Topics are edited under the title; the panel shows a summary. */}
                     <div>
-                        <label
-                            className="text-[12px] font-medium mb-2 block"
-                            style={{ color: "var(--text-muted)" }}
-                        >
-                            Tags (up to 5){" "}
+                        <div className="mb-2 flex items-center justify-between">
                             <span
-                                className="font-normal"
+                                className="text-[12px] font-medium"
+                                style={{ color: "var(--text-muted)" }}
+                            >
+                                Topics ({tags.length}/5)
+                            </span>
+                            <button
+                                type="button"
+                                onClick={focusTopicComposer}
+                                className="text-[12px] font-semibold text-[#9b7bf7] hover:underline"
+                            >
+                                {tags.length ? "Edit topics" : "Add topics"}
+                            </button>
+                        </div>
+                        {tags.length ? (
+                            <div className="flex flex-wrap gap-2">
+                                {tags.map((tag) => (
+                                    <span
+                                        key={tag}
+                                        className="px-2.5 py-1 bg-[#9b7bf714] rounded-full text-[12px] text-[#9b7bf7]"
+                                    >
+                                        #{tag}
+                                    </span>
+                                ))}
+                            </div>
+                        ) : (
+                            <p
+                                className="text-[12px]"
                                 style={{ color: "var(--text-faint)" }}
                             >
-                                — press Enter to attach
-                            </span>
-                        </label>
-                        <div className="flex flex-wrap gap-2 mb-2">
-                            {tags.map((tag) => (
-                                <span
-                                    key={tag}
-                                    className="flex items-center gap-1 px-2.5 py-1 bg-[#9b7bf714] rounded-full text-[12px] text-[#9b7bf7]"
-                                >
-                                    #{tag}
-                                    <button
-                                        onClick={() => removeTag(tag)}
-                                        className="text-[#9b7bf780] hover:text-[#9b7bf7] ml-0.5 text-[10px]"
-                                    >
-                                        &times;
-                                    </button>
-                                </span>
-                            ))}
-                        </div>
-                        {tags.length < 5 && <BufferedTagInput onAdd={addTag} />}
+                                No topics yet. Topics help readers find your story.
+                            </p>
+                        )}
                     </div>
 
                     {/* Competitive publishing — only the owner may enter the blog. */}
@@ -5920,15 +5943,27 @@ export default function WritePage({ slugid }) {
                                 else handlePublish();
                             }}
                             disabled={!canPublishNow || publishing || (isPublished && hasNoChanges())}
-                            className="w-full py-2.5 bg-[#9b7bf7] text-white font-bold rounded-xl text-[13px] hover:bg-[#b69aff] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="lix-publish-cta w-full py-3 text-white font-bold rounded-xl text-[14px] flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                            {publishing
-                                ? isPublished
-                                    ? "Updating..."
-                                    : "Publishing..."
-                                : isPublished
-                                  ? "Update now"
-                                  : "Publish now"}
+                            {publishing ? (
+                                <>
+                                    <span className="lix-publish-spinner" aria-hidden="true" />
+                                    {isPublished ? "Updating your story…" : "Publishing your story…"}
+                                </>
+                            ) : isPublished && hasNoChanges() ? (
+                                <>
+                                    <ion-icon name="checkmark-circle-outline" style={{ fontSize: "17px" }} />
+                                    Up to date
+                                </>
+                            ) : (
+                                <>
+                                    <ion-icon
+                                        name={isPublished ? "sync-outline" : "rocket-outline"}
+                                        style={{ fontSize: "17px" }}
+                                    />
+                                    {isPublished ? "Update story" : "Publish story"}
+                                </>
+                            )}
                         </button>
                         {!canPublishNow && !publishing && !(isPublished && hasNoChanges()) && (
                             <div
