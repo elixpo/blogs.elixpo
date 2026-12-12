@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '../../../../lib/auth';
 import { sendOrgInvite } from '../../../../lib/email';
 
-// Create invite link (general shareable link)
+// Create invite link (general shareable link) OR member invite (tracked)
 export async function POST(request) {
   const session = await getSession();
   if (!session?.userId) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
@@ -36,22 +36,16 @@ export async function POST(request) {
     // If email or username provided, create individual member invite
     if (email || username) {
       let targetUser = null;
-      let targetEmail = email;
-
-      console.log('[DEBUG] Invite request:', { email, username, orgId, role });
+      let targetEmail = email ? email.toLowerCase().trim() : null;
 
       if (username) {
         // Strip @ prefix if user enters @username
         const cleanUsername = username.replace(/^@/, '').trim();
-        console.log('[DEBUG] Looking up username:', cleanUsername);
         targetUser = await db.prepare('SELECT id, email, username, display_name FROM users WHERE username = ?').bind(cleanUsername).first();
-        console.log('[DEBUG] User lookup result:', targetUser);
         if (!targetUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-        targetEmail = targetUser.email;
+        targetEmail = targetUser.email.toLowerCase().trim();
       } else if (email) {
-        console.log('[DEBUG] Looking up email:', email);
-        targetUser = await db.prepare('SELECT id, email, username, display_name FROM users WHERE email = ?').bind(email).first();
-        console.log('[DEBUG] User lookup result:', targetUser);
+        targetUser = await db.prepare('SELECT id, email, username, display_name FROM users WHERE email = ?').bind(targetEmail).first();
       }
 
       // Check if already a member
@@ -63,45 +57,61 @@ export async function POST(request) {
         }
       }
 
-      // Check for existing pending invite
-      const existingInvite = await db.prepare('SELECT * FROM org_member_invites WHERE org_id = ? AND email = ? AND status = ?')
-        .bind(orgId, targetEmail, 'pending').first();
-      if (existingInvite) {
-        return NextResponse.json({ error: 'A pending invite already exists for this email' }, { status: 409 });
-      }
-
+      // Check for existing invite (any status) — reset to pending if found
       const now = Math.floor(Date.now() / 1000);
       const expiresAt = expiresInHours ? now + (expiresInHours * 3600) : null;
-      const inviteId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       const inviteToken = crypto.randomUUID().replace(/-/g, '');
 
-      await db.prepare(`
-        INSERT INTO org_member_invites (id, org_id, email, user_id, role, invited_by, invite_token, expires_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(inviteId, orgId, targetEmail, targetUser?.id || null, role, session.userId, inviteToken, expiresAt, now, now).run();
+      const existingInvite = await db.prepare('SELECT * FROM org_member_invites WHERE org_id = ? AND email = ?')
+        .bind(orgId, targetEmail).first();
+
+      let inviteId;
+      if (existingInvite) {
+        // Reset existing invite to pending with new token/expiry
+        inviteId = existingInvite.id;
+        await db.prepare(`
+          UPDATE org_member_invites
+          SET status = 'pending', role = ?, invite_token = ?, expires_at = ?, updated_at = ?
+          WHERE id = ?
+        `).bind(role, inviteToken, expiresAt, now, inviteId).run();
+      } else {
+        // Create new invite
+        inviteId = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+        await db.prepare(`
+          INSERT INTO org_member_invites (id, org_id, email, user_id, role, invited_by, invite_token, expires_at, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(inviteId, orgId, targetEmail, targetUser?.id || null, role, session.userId, inviteToken, expiresAt, now, now).run();
+      }
 
       // Send email if user exists or email provided
       const inviter = await db.prepare('SELECT display_name, username, avatar_url FROM users WHERE id = ?').bind(session.userId).first();
       const orgInfo = await db.prepare('SELECT name, slug, logo_url FROM orgs WHERE id = ?').bind(orgId).first();
 
+      let emailSent = true;
       if (targetEmail) {
-        const inviteUrl = `${new URL(request.url).origin}/org/join/${inviteToken}`;
-        const declineUrl = `${new URL(request.url).origin}/org/join/${inviteToken}?decline=1`;
-        await sendOrgInvite(targetEmail, {
-          orgName: orgInfo.name,
-          orgSlug: orgInfo.slug,
-          orgLogoUrl: orgInfo.logo_url,
-          inviterName: inviter?.display_name || inviter?.username,
-          inviterAvatar: inviter?.avatar_url,
-          recipientName: targetUser?.display_name || targetUser?.username || targetEmail,
-          recipientAvatar: targetUser?.avatar_url,
-          role,
-          inviteUrl,
-          declineUrl,
-        });
+        // Include inviteToken as query param so the join page recognizes it as a member invite
+        const inviteUrl = `${new URL(request.url).origin}/org/join/${inviteToken}?inviteToken=${inviteToken}`;
+        const declineUrl = `${new URL(request.url).origin}/org/join/${inviteToken}?inviteToken=${inviteToken}&decline=1`;
+        try {
+          await sendOrgInvite(targetEmail, {
+            orgName: orgInfo.name,
+            orgSlug: orgInfo.slug,
+            orgLogoUrl: orgInfo.logo_url,
+            inviterName: inviter?.display_name || inviter?.username,
+            inviterAvatar: inviter?.avatar_url,
+            recipientName: targetUser?.display_name || targetUser?.username || targetEmail,
+            recipientAvatar: targetUser?.avatar_url,
+            role,
+            inviteUrl,
+            declineUrl,
+          });
+        } catch (e) {
+          console.error('Invite email failed:', e);
+          emailSent = false;
+        }
       }
 
-      return NextResponse.json({ ok: true, inviteId, inviteToken, url: `/org/join/${inviteToken}`, email: targetEmail });
+      return NextResponse.json({ ok: true, inviteId, inviteToken, url: `/org/join/${inviteToken}?inviteToken=${inviteToken}`, email: targetEmail, emailSent });
     }
 
     // Otherwise create general shareable invite link
@@ -122,6 +132,7 @@ export async function POST(request) {
 }
 
 // Accept or decline member invite (inviteToken) or general invite (inviteId)
+// Or update member invite role (by org owner/admin)
 export async function PUT(request) {
   const session = await getSession();
   if (!session?.userId) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
@@ -198,7 +209,8 @@ export async function PUT(request) {
       const user = await db.prepare('SELECT id, email FROM users WHERE id = ?').bind(session.userId).first();
       if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-      const emailMatch = invite.email.toLowerCase() === user.email.toLowerCase();
+      // Null-safe, case-insensitive email comparison
+      const emailMatch = (invite.email || '').toLowerCase() === (user.email || '').toLowerCase();
       const userIdMatch = invite.user_id && invite.user_id === user.id;
 
       if (!emailMatch && !userIdMatch) {
@@ -367,6 +379,8 @@ export async function GET(request) {
 
     const membership = await db.prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
       .bind(orgId, session.userId).first();
+    // Invite ids are bearer credentials. Only people who can already manage
+    // membership may enumerate them for an org.
     const canManageInvites = org.owner_id === session.userId
       || membership?.role === 'admin'
       || membership?.role === 'maintain';
