@@ -429,4 +429,84 @@ export const markdownRoundTripFixtures = [
         roundTrip: "lossy",
         loss: "Heading levels 4–6 remain paragraph text instead of heading blocks.",
     },
+    {
+        id: "nested-emphasis",
+        markdown: "**bold *inside* text**",
+        blocks: [paragraph("bold *inside* text", { bold: true })],
+        expectedMarkdown: "**bold *inside* text**",
+        roundTrip: "lossy",
+        loss: "Nested inline formatting remains literal text inside the outer style.",
+    },
+    {
+        id: "link-title",
+        markdown: '[docs](https://example.com/docs "Guides")',
+        blocks: [
+            {
+                type: "paragraph",
+                content: [
+                    {
+                        type: "link",
+                        href: "https://example.com/docs",
+                        content: [text("docs", {})],
+                    },
+                ],
+            },
+        ],
+        expectedMarkdown: "[docs](https://example.com/docs)",
+        roundTrip: "lossy",
+        loss: "Markdown link titles are not stored in BlockNote links.",
+    },
+    {
+        id: "link-whitespace",
+        markdown: '[docs]( https://example.com/docs "Guides" )',
+        blocks: [
+            {
+                type: "paragraph",
+                content: [
+                    {
+                        type: "link",
+                        href: "https://example.com/docs",
+                        content: [text("docs", {})],
+                    },
+                ],
+            },
+        ],
+        expectedMarkdown: "[docs](https://example.com/docs)",
+        roundTrip: "lossy",
+        loss: "Whitespace around link destinations is trimmed and titles are dropped.",
+    },
+    {
+        id: "image-title",
+        markdown: '![Photo](https://example.com/photo.png "Caption")',
+        blocks: [
+            {
+                type: "image",
+                props: {
+                    url: "https://example.com/photo.png",
+                    caption: "Photo",
+                    previewWidth: 740,
+                },
+            },
+        ],
+        expectedMarkdown: "![Photo](https://example.com/photo.png)",
+        roundTrip: "lossy",
+        loss: "Markdown image titles are not stored in image blocks.",
+    },
+    {
+        id: "image-whitespace",
+        markdown: "![Photo]( https://example.com/photo.png )",
+        blocks: [
+            {
+                type: "image",
+                props: {
+                    url: "https://example.com/photo.png",
+                    caption: "Photo",
+                    previewWidth: 740,
+                },
+            },
+        ],
+        expectedMarkdown: "![Photo](https://example.com/photo.png)",
+        roundTrip: "lossy",
+        loss: "Whitespace around image destinations is trimmed.",
+    },
 ];

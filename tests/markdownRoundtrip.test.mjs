@@ -4,7 +4,7 @@ import { blocksToMarkdown, parseMarkdownToBlocks } from "../lib/markdown.js";
 import { markdownRoundTripFixtures } from "./fixtures/markdown-roundtrip.mjs";
 
 test("Markdown fixture corpus documents conversion and round-trip behavior", async (t) => {
-    assert.equal(markdownRoundTripFixtures.length, 40);
+    assert.equal(markdownRoundTripFixtures.length, 45);
 
     for (const fixture of markdownRoundTripFixtures) {
         await t.test(fixture.id, () => {
@@ -47,12 +47,50 @@ test("Markdown conversion degrades unsupported rich blocks without throwing", ()
 });
 
 test("Markdown import does not create links with executable URL schemes", () => {
-    const blocks = parseMarkdownToBlocks("[unsafe](javascript:alert)");
+    for (const markdown of [
+        "[unsafe](javascript:alert(1))",
+        "[unsafe](data:text/html,payload)",
+    ]) {
+        const blocks = parseMarkdownToBlocks(markdown);
 
-    assert.deepEqual(blocks, [
-        {
-            type: "paragraph",
-            content: [{ type: "text", text: "[unsafe](javascript:alert)" }],
-        },
-    ]);
+        assert.equal(
+            blocks.some((block) =>
+                block.content?.some((item) => item.type === "link"),
+            ),
+            false,
+        );
+        assert.equal(blocksToMarkdown(blocks), markdown);
+    }
+});
+
+test("Markdown import permits protocol-relative links", () => {
+    const blocks = parseMarkdownToBlocks("[external](//example.com)");
+
+    assert.equal(blocks[0].content[0].type, "link");
+    assert.equal(blocks[0].content[0].href, "//example.com");
+});
+
+test("Markdown import rejects unsafe image schemes and keeps the source as text", () => {
+    for (const markdown of [
+        "![unsafe](javascript:alert)",
+        "![unsafe](data:text/html,payload)",
+        "![unsafe]( javascript:alert )",
+    ]) {
+        const blocks = parseMarkdownToBlocks(markdown);
+
+        assert.equal(blocks[0].type, "paragraph");
+        assert.equal(blocksToMarkdown(blocks), markdown);
+    }
+});
+
+test("Unterminated math delimiters remain text instead of equation blocks", () => {
+    for (const markdown of ["formula $x + y", "$$\nx + y", "\\[\nx + y"]) {
+        const blocks = parseMarkdownToBlocks(markdown);
+
+        assert.equal(
+            blocks.some((block) => block.type === "blockEquation"),
+            false,
+        );
+        assert.equal(blocksToMarkdown(blocks), markdown);
+    }
 });
