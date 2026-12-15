@@ -2,6 +2,16 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import {
+  followUser,
+  followOrg,
+  muteTarget,
+  reportBlog,
+  toggleCoAuthorVisibility,
+  showLess,
+  removeInterests,
+} from '../../lib/dotsMenuActions';
+
 export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null, tags = [], hideHighlights, onToggleHighlights, canEdit = false }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -31,59 +41,147 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
   // Resolve follow state on open.
   useEffect(() => {
     if (!open || !user) return;
-    if (author?.username) fetch(`/api/users/${author.username}/follow`).then(r => r.ok ? r.json() : null).then(d => { if (d) { setFAuthor(!!d.following); setIsSelf(!!d.self); } }).catch(() => {});
-    if (org?.slug) fetch(`/api/orgs/${org.slug}/follow`).then(r => r.ok ? r.json() : null).then(d => d && setFOrg(!!d.following)).catch(() => {});
-    // Am I an accepted co-author here (not the primary author)? If so, surface
-    // a "show on my profile" toggle.
-    if (blogId && user.id !== authorId) {
-      fetch(`/api/blogs/invite?slugid=${encodeURIComponent(blogId)}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(d => {
-          const mine = (d?.collaborators || []).find(c => c.id === user.id && c.status === 'accepted');
+    let cancelled = false;
+
+    async function loadFollowState() {
+      if (author?.username) {
+        const res = await fetch(`/api/users/${encodeURIComponent(author.username)}/follow`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (data) { setFAuthor(!!data.following); setIsSelf(!!data.self); }
+        }
+      }
+      if (org?.slug) {
+        const res = await fetch(`/api/orgs/${encodeURIComponent(org.slug)}/follow`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (data) setFOrg(!!data.following);
+        }
+      }
+      // Am I an accepted co-author here (not the primary author)? If so, surface
+      // a "show on my profile" toggle.
+      if (blogId && user.id !== authorId) {
+        const res = await fetch(`/api/blogs/invite?slugid=${encodeURIComponent(blogId)}`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          const mine = (data?.collaborators || []).find(c => c.id === user.id && c.status === 'accepted');
           setCoAuthorVisible(mine ? mine.show_on_profile !== 0 : null);
-        }).catch(() => {});
+        }
+      }
     }
+
+    loadFollowState();
+    return () => { cancelled = true; };
   }, [open, user, blogId, authorId]);
 
-  const toggleProfileVisibility = () => {
-    if (needAuth() || coAuthorVisible === null) return;
-    const next = !coAuthorVisible;
-    setCoAuthorVisible(next);
-    fetch('/api/blogs/invite', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slugid: blogId, showOnProfile: next }),
-    }).catch(() => {});
-    flash(next ? 'Showing on your profile' : 'Hidden from your profile');
-  };
-
   const needAuth = () => { if (!user) { window.location.href = `/sign-in?next=${typeof window !== 'undefined' ? window.location.pathname : '/'}`; return true; } return false; };
-  const post_ = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
   const flash = (m) => { setDone(m); setTimeout(() => { setDone(''); setOpen(false); }, 900); };
 
-  const showLess = () => {
-    if (needAuth()) return;
-    post_('/api/signals', { blogId, tags, type: 'show_less', weight: -2 });
-    if (tags.length) {
-      fetch('/api/users/me/interests', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ remove: tags }),
-      }).then(response => response.ok ? response.json() : null)
-        .then(data => {
-          if (Array.isArray(data?.interests)) {
-            window.dispatchEvent(new CustomEvent('lixblogs:interests-changed', { detail: { interests: data.interests } }));
-          }
-        }).catch(() => {});
+  const handleFollowAuthor = async () => {
+    if (needAuth() || fAuthor) return;
+    const prev = fAuthor;
+    setFAuthor(true);
+    const result = await followUser(author.username, needAuth);
+    if (!result.ok) {
+      setFAuthor(prev);
+      flash(result.error);
+    } else {
+      flash('Following');
     }
-    flash('We’ll show you less like this');
   };
+
+  const handleFollowOrg = async () => {
+    if (needAuth() || fOrg) return;
+    const prev = fOrg;
+    setFOrg(true);
+    const result = await followOrg(org.slug, needAuth);
+    if (!result.ok) {
+      setFOrg(prev);
+      flash(result.error);
+    } else {
+      flash('Following');
+    }
+  };
+
+  const handleMuteAuthor = async () => {
+    if (needAuth()) return;
+    const result = await muteTarget({ targetType: 'author', targetId: authorId }, needAuth);
+    if (!result.ok) {
+      flash(result.error);
+    } else {
+      flash('Author muted');
+    }
+  };
+
+  const handleMuteOrg = async () => {
+    if (needAuth()) return;
+    const result = await muteTarget({ targetType: 'org', targetId: org.id }, needAuth);
+    if (!result.ok) {
+      flash(result.error);
+    } else {
+      flash('Publication muted');
+    }
+  };
+
+  const handleMuteTopics = async () => {
+    if (needAuth()) return;
+    let hasError = false;
+    for (const t of tags) {
+      const result = await muteTarget({ targetType: 'tag', targetId: t, blogId }, needAuth);
+      if (!result.ok) hasError = true;
+    }
+    if (hasError) {
+      flash('Some topics could not be muted');
+    } else {
+      flash('Topics muted');
+    }
+  };
+
+  const handleReport = async () => {
+    if (needAuth()) return;
+    setOpen(false);
+    if (!confirm('Report this story to the moderators?')) return;
+    const result = await reportBlog(blogId, needAuth);
+    if (!result.ok) {
+      flash(result.error);
+    } else if (result.already) {
+      flash('You already reported this story');
+    } else {
+      flash('Reported, thank you');
+    }
+  };
+
+  const handleToggleProfileVisibility = async () => {
+    if (needAuth() || coAuthorVisible === null) return;
+    const next = !coAuthorVisible;
+    const prev = coAuthorVisible;
+    setCoAuthorVisible(next);
+    const result = await toggleCoAuthorVisibility({ slugid: blogId, showOnProfile: next }, needAuth);
+    if (!result.ok) {
+      setCoAuthorVisible(prev);
+      flash(result.error);
+    } else {
+      flash(next ? 'Showing on your profile' : 'Hidden from your profile');
+    }
+  };
+
+  const handleShowLess = async () => {
+    if (needAuth()) return;
+    const result = await showLess({ blogId, tags }, needAuth);
+    if (!result.ok) {
+      flash(result.error);
+      return;
+    }
+    if (tags.length) {
+      const interestsResult = await removeInterests(tags, needAuth);
+      if (interestsResult.ok && Array.isArray(interestsResult.data?.interests)) {
+        window.dispatchEvent(new CustomEvent('lixblogs:interests-changed', { detail: { interests: interestsResult.data.interests } }));
+      }
+    }
+    flash('We\'ll show you less like this');
+  };
+
   const toggleHi = () => { onToggleHighlights?.(); setOpen(false); };
-  const followAuthor = () => { if (needAuth() || fAuthor) return; setFAuthor(true); post_(`/api/users/${author.username}/follow`); flash('Following'); };
-  const followOrg = () => { if (needAuth() || fOrg) return; setFOrg(true); post_(`/api/orgs/${org.slug}/follow`); flash('Following'); };
-  const muteAuthor = () => { if (needAuth()) return; post_('/api/mutes', { targetType: 'author', targetId: authorId }); flash('Author muted'); };
-  const muteOrg = () => { if (needAuth()) return; post_('/api/mutes', { targetType: 'org', targetId: org.id }); flash('Publication muted'); };
-  const muteTopics = () => { if (needAuth()) return; tags.forEach(t => post_('/api/mutes', { targetType: 'tag', targetId: t, blogId })); flash('Topics muted'); };
-  const report = () => { if (needAuth()) return; setOpen(false); if (!confirm('Report this story to the moderators?')) return; post_(`/api/blogs/${blogId}/report`, { reason: 'other', detail: 'Reported from reader' }); };
 
   const Row = ({ icon, label, onClick, danger, badge, disabled, kbd }) => (
     <button onClick={disabled ? undefined : onClick} disabled={disabled}
@@ -112,13 +210,13 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
             </div>
           ) : (
             <>
-              {!isSelf && <Row icon="thumbs-down-outline" label="Show less like this" onClick={showLess} />}
+              {!isSelf && <Row icon="thumbs-down-outline" label="Show less like this" onClick={handleShowLess} />}
               <Row icon={hideHighlights ? 'eye-outline' : 'color-wand-outline'} label={hideHighlights ? 'Show highlights' : 'Hide highlights'} onClick={toggleHi} kbd="Ctrl /" />
               {coAuthorVisible !== null && (
                 <Row
                   icon={coAuthorVisible ? 'eye-off-outline' : 'person-outline'}
                   label={coAuthorVisible ? 'Hide from my profile' : 'Show on my profile'}
-                  onClick={toggleProfileVisibility}
+                  onClick={handleToggleProfileVisibility}
                 />
               )}
               <Divider />
@@ -130,14 +228,14 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
                 </>
               ) : (
                 <>
-                  {!ownsAuthor && !isSelf && <Row label={fAuthor ? `Following ${author.display_name || author.username}` : `Follow ${author.display_name || author.username}`} onClick={followAuthor} disabled={fAuthor} />}
-                  {org && !ownsPublication && <Row label={fOrg ? `Following ${org.name}` : `Follow ${org.name}`} onClick={followOrg} disabled={fOrg} />}
+                  {!ownsAuthor && !isSelf && <Row label={fAuthor ? `Following ${author.display_name || author.username}` : `Follow ${author.display_name || author.username}`} onClick={handleFollowAuthor} disabled={fAuthor} />}
+                  {org && !ownsPublication && <Row label={fOrg ? `Following ${org.name}` : `Follow ${org.name}`} onClick={handleFollowOrg} disabled={fOrg} />}
                   <Divider />
-                  {!ownsAuthor && !isSelf && <Row label="Mute author" onClick={muteAuthor} />}
-                  {org && !ownsPublication && <Row label="Mute publication" onClick={muteOrg} />}
-                  {tags.length > 0 && <Row label="Mute topics" onClick={muteTopics} badge />}
+                  {!ownsAuthor && !isSelf && <Row label="Mute author" onClick={handleMuteAuthor} />}
+                  {org && !ownsPublication && <Row label="Mute publication" onClick={handleMuteOrg} />}
+                  {tags.length > 0 && <Row label="Mute topics" onClick={handleMuteTopics} badge />}
                   <Divider />
-                  <Row label="Report story…" onClick={report} danger />
+                  <Row label="Report story…" onClick={handleReport} danger />
                 </>
               )}
             </>
