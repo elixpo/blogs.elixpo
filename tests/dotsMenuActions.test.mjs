@@ -20,11 +20,7 @@ function restoreFetch() {
 }
 
 describe('dotsMenuActions', () => {
-  let needAuthCalls;
-
   beforeEach(() => {
-    needAuthCalls = 0;
-    globalThis.needAuthMock = () => { needAuthCalls++; return true; };
   });
 
   afterEach(() => {
@@ -42,7 +38,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ following: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followUser } = await importModule();
-      const result = await followUser('testuser', globalThis.needAuthMock);
+      const result = await followUser('testuser');
       assert.equal(result.ok, true);
       assert.deepEqual(result.data, { following: true });
     });
@@ -52,7 +48,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: 'User not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followUser } = await importModule();
-      const result = await followUser('testuser', globalThis.needAuthMock);
+      const result = await followUser('testuser');
       assert.equal(result.ok, false);
       assert.equal(result.error, 'User not found');
       assert.equal(result.status, 404);
@@ -63,20 +59,21 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: 'Cannot follow yourself' }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followUser } = await importModule();
-      const result = await followUser('testuser', globalThis.needAuthMock);
+      const result = await followUser('testuser');
       assert.equal(result.ok, false);
       assert.equal(result.error, 'Cannot follow yourself');
       assert.equal(result.status, 400);
     });
 
-    it('calls needAuth on 401', async () => {
+    it('returns ok:false with status 401 and error message on 401', async () => {
       mockFetchImpl({
         POST: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followUser } = await importModule();
-      const result = await followUser('testuser', globalThis.needAuthMock);
-      assert.equal(needAuthCalls, 1);
-      assert.equal(result, true);
+      const result = await followUser('testuser');
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
     });
 
     it('returns ok:false on 500', async () => {
@@ -84,7 +81,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: 'Failed to follow' }), { status: 500, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followUser } = await importModule();
-      const result = await followUser('testuser', globalThis.needAuthMock);
+      const result = await followUser('testuser');
       assert.equal(result.ok, false);
       assert.equal(result.error, 'Failed to follow');
       assert.equal(result.status, 500);
@@ -95,14 +92,9 @@ describe('dotsMenuActions', () => {
         POST: async () => { throw new Error('Network error'); },
       });
       const { followUser } = await importModule();
-      try {
-        const result = await followUser('testuser', globalThis.needAuthMock);
-        assert.equal(result.ok, false);
-        assert.equal(result.error, 'Failed to follow');
-      } catch (e) {
-        // The mock.fn wrapper may throw, but the function should catch it
-        assert.equal(e.message, 'Network error');
-      }
+      const result = await followUser('testuser');
+      assert.equal(result.ok, false);
+      assert.equal(result.error, 'Network error, try again');
     });
   });
 
@@ -112,19 +104,20 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ following: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followOrg } = await importModule();
-      const result = await followOrg('testorg', globalThis.needAuthMock);
+      const result = await followOrg('testorg');
       assert.equal(result.ok, true);
       assert.deepEqual(result.data, { following: true });
     });
 
-    it('calls needAuth on 401', async () => {
+    it('returns ok:false with status 401 and error message on 401', async () => {
       mockFetchImpl({
         POST: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
       });
       const { followOrg } = await importModule();
-      const result = await followOrg('testorg', globalThis.needAuthMock);
-      assert.equal(needAuthCalls, 1);
-      assert.equal(result, true);
+      const result = await followOrg('testorg');
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
     });
   });
 
@@ -134,7 +127,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { muteTarget } = await importModule();
-      const result = await muteTarget({ targetType: 'author', targetId: '123' }, globalThis.needAuthMock);
+      const result = await muteTarget({ targetType: 'author', targetId: '123' });
       assert.equal(result.ok, true);
     });
 
@@ -143,7 +136,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: 'Cannot mute yourself' }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
       });
       const { muteTarget } = await importModule();
-      const result = await muteTarget({ targetType: 'author', targetId: '123' }, globalThis.needAuthMock);
+      const result = await muteTarget({ targetType: 'author', targetId: '123' });
       assert.equal(result.ok, false);
       assert.equal(result.error, 'Cannot mute yourself');
       assert.equal(result.status, 400);
@@ -154,7 +147,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: 'Cannot mute your own publication' }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
       });
       const { muteTarget } = await importModule();
-      const result = await muteTarget({ targetType: 'org', targetId: '456' }, globalThis.needAuthMock);
+      const result = await muteTarget({ targetType: 'org', targetId: '456' });
       assert.equal(result.ok, false);
       assert.equal(result.error, 'Cannot mute your own publication');
     });
@@ -164,19 +157,30 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: 'Cannot mute topics from your own story' }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
       });
       const { muteTarget } = await importModule();
-      const result = await muteTarget({ targetType: 'tag', targetId: 'javascript', blogId: 'blog123' }, globalThis.needAuthMock);
+      const result = await muteTarget({ targetType: 'tag', targetId: 'javascript', blogId: 'blog123' });
       assert.equal(result.ok, false);
       assert.equal(result.error, 'Cannot mute topics from your own story');
     });
 
-    it('calls needAuth on 401', async () => {
+    it('returns ok:false with status 401 and error message on 401', async () => {
       mockFetchImpl({
         POST: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
       });
       const { muteTarget } = await importModule();
-      const result = await muteTarget({ targetType: 'author', targetId: '123' }, globalThis.needAuthMock);
-      assert.equal(needAuthCalls, 1);
-      assert.equal(result, true);
+      const result = await muteTarget({ targetType: 'author', targetId: '123' });
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
+    });
+
+    it('returns ok:false on network failure', async () => {
+      mockFetchImpl({
+        POST: async () => { throw new Error('Network error'); },
+      });
+      const { muteTarget } = await importModule();
+      const result = await muteTarget({ targetType: 'author', targetId: '123' });
+      assert.equal(result.ok, false);
+      assert.equal(result.error, 'Network error, try again');
     });
   });
 
@@ -186,7 +190,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ ok: true, already: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { reportBlog } = await importModule();
-      const result = await reportBlog('blog123', globalThis.needAuthMock);
+      const result = await reportBlog('blog123');
       assert.equal(result.ok, true);
       assert.equal(result.already, true);
     });
@@ -196,7 +200,7 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { reportBlog } = await importModule();
-      const result = await reportBlog('blog123', globalThis.needAuthMock);
+      const result = await reportBlog('blog123');
       assert.equal(result.ok, true);
       assert.equal(result.already, undefined);
     });
@@ -206,20 +210,31 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ error: "You can't report a post you manage" }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
       });
       const { reportBlog } = await importModule();
-      const result = await reportBlog('blog123', globalThis.needAuthMock);
+      const result = await reportBlog('blog123');
       assert.equal(result.ok, false);
       assert.equal(result.error, "You can't report a post you manage");
       assert.equal(result.status, 400);
     });
 
-    it('calls needAuth on 401', async () => {
+    it('returns ok:false with status 401 and error message on 401', async () => {
       mockFetchImpl({
         POST: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
       });
       const { reportBlog } = await importModule();
-      const result = await reportBlog('blog123', globalThis.needAuthMock);
-      assert.equal(needAuthCalls, 1);
-      assert.equal(result, true);
+      const result = await reportBlog('blog123');
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
+    });
+
+    it('returns ok:false on network failure', async () => {
+      mockFetchImpl({
+        POST: async () => { throw new Error('Network error'); },
+      });
+      const { reportBlog } = await importModule();
+      const result = await reportBlog('blog123');
+      assert.equal(result.ok, false);
+      assert.equal(result.error, 'Network error, try again');
     });
   });
 
@@ -229,7 +244,7 @@ describe('dotsMenuActions', () => {
         PUT: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { toggleCoAuthorVisibility } = await importModule();
-      const result = await toggleCoAuthorVisibility({ slugid: 'blog123', showOnProfile: true }, globalThis.needAuthMock);
+      const result = await toggleCoAuthorVisibility({ slugid: 'blog123', showOnProfile: true });
       assert.equal(result.ok, true);
     });
 
@@ -238,9 +253,30 @@ describe('dotsMenuActions', () => {
         PUT: async () => new Response(JSON.stringify({ error: 'Failed to update' }), { status: 500, headers: { 'Content-Type': 'application/json' } }),
       });
       const { toggleCoAuthorVisibility } = await importModule();
-      const result = await toggleCoAuthorVisibility({ slugid: 'blog123', showOnProfile: true }, globalThis.needAuthMock);
+      const result = await toggleCoAuthorVisibility({ slugid: 'blog123', showOnProfile: true });
       assert.equal(result.ok, false);
       assert.equal(result.error, 'Failed to update');
+    });
+
+    it('returns ok:false with status 401 and error message on 401', async () => {
+      mockFetchImpl({
+        PUT: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
+      });
+      const { toggleCoAuthorVisibility } = await importModule();
+      const result = await toggleCoAuthorVisibility({ slugid: 'blog123', showOnProfile: true });
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
+    });
+
+    it('returns ok:false on network failure', async () => {
+      mockFetchImpl({
+        PUT: async () => { throw new Error('Network error'); },
+      });
+      const { toggleCoAuthorVisibility } = await importModule();
+      const result = await toggleCoAuthorVisibility({ slugid: 'blog123', showOnProfile: true });
+      assert.equal(result.ok, false);
+      assert.equal(result.error, 'Network error, try again');
     });
   });
 
@@ -250,15 +286,36 @@ describe('dotsMenuActions', () => {
         POST: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { showLess } = await importModule();
-      const result = await showLess({ blogId: 'blog123', tags: ['javascript'] }, globalThis.needAuthMock);
+      const result = await showLess({ blogId: 'blog123', tags: ['javascript'] });
       assert.equal(result.ok, true);
+    });
+
+    it('returns ok:false with status 401 and error message on 401', async () => {
+      mockFetchImpl({
+        POST: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
+      });
+      const { showLess } = await importModule();
+      const result = await showLess({ blogId: 'blog123', tags: ['javascript'] });
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
+    });
+
+    it('returns ok:false on network failure', async () => {
+      mockFetchImpl({
+        POST: async () => { throw new Error('Network error'); },
+      });
+      const { showLess } = await importModule();
+      const result = await showLess({ blogId: 'blog123', tags: ['javascript'] });
+      assert.equal(result.ok, false);
+      assert.equal(result.error, 'Network error, try again');
     });
   });
 
   describe('removeInterests', () => {
     it('returns ok:true immediately when tags is empty', async () => {
       const { removeInterests } = await importModule();
-      const result = await removeInterests([], globalThis.needAuthMock);
+      const result = await removeInterests([]);
       assert.equal(result.ok, true);
     });
 
@@ -267,9 +324,30 @@ describe('dotsMenuActions', () => {
         PATCH: async () => new Response(JSON.stringify({ interests: ['typescript'] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       });
       const { removeInterests } = await importModule();
-      const result = await removeInterests(['javascript'], globalThis.needAuthMock);
+      const result = await removeInterests(['javascript']);
       assert.equal(result.ok, true);
       assert.deepEqual(result.data, { interests: ['typescript'] });
+    });
+
+    it('returns ok:false with status 401 and error message on 401', async () => {
+      mockFetchImpl({
+        PATCH: async () => new Response(JSON.stringify({ error: 'Not authenticated' }), { status: 401, headers: { 'Content-Type': 'application/json' } }),
+      });
+      const { removeInterests } = await importModule();
+      const result = await removeInterests(['javascript']);
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 401);
+      assert.equal(result.error, 'Please sign in again');
+    });
+
+    it('returns ok:false on network failure', async () => {
+      mockFetchImpl({
+        PATCH: async () => { throw new Error('Network error'); },
+      });
+      const { removeInterests } = await importModule();
+      const result = await removeInterests(['javascript']);
+      assert.equal(result.ok, false);
+      assert.equal(result.error, 'Network error, try again');
     });
   });
 });

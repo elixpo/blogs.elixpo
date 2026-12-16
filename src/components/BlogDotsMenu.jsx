@@ -44,29 +44,33 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
     let cancelled = false;
 
     async function loadFollowState() {
-      if (author?.username) {
-        const res = await fetch(`/api/users/${encodeURIComponent(author.username)}/follow`);
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          if (data) { setFAuthor(!!data.following); setIsSelf(!!data.self); }
+      try {
+        if (author?.username) {
+          const res = await fetch(`/api/users/${encodeURIComponent(author.username)}/follow`);
+          if (!cancelled && res.ok) {
+            const data = await res.json();
+            if (data) { setFAuthor(!!data.following); setIsSelf(!!data.self); }
+          }
         }
-      }
-      if (org?.slug) {
-        const res = await fetch(`/api/orgs/${encodeURIComponent(org.slug)}/follow`);
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          if (data) setFOrg(!!data.following);
+        if (org?.slug) {
+          const res = await fetch(`/api/orgs/${encodeURIComponent(org.slug)}/follow`);
+          if (!cancelled && res.ok) {
+            const data = await res.json();
+            if (data) setFOrg(!!data.following);
+          }
         }
-      }
-      // Am I an accepted co-author here (not the primary author)? If so, surface
-      // a "show on my profile" toggle.
-      if (blogId && user.id !== authorId) {
-        const res = await fetch(`/api/blogs/invite?slugid=${encodeURIComponent(blogId)}`);
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          const mine = (data?.collaborators || []).find(c => c.id === user.id && c.status === 'accepted');
-          setCoAuthorVisible(mine ? mine.show_on_profile !== 0 : null);
+        // Am I an accepted co-author here (not the primary author)? If so, surface
+        // a "show on my profile" toggle.
+        if (blogId && user.id !== authorId) {
+          const res = await fetch(`/api/blogs/invite?slugid=${encodeURIComponent(blogId)}`);
+          if (!cancelled && res.ok) {
+            const data = await res.json();
+            const mine = (data?.collaborators || []).find(c => c.id === user.id && c.status === 'accepted');
+            setCoAuthorVisible(mine ? mine.show_on_profile !== 0 : null);
+          }
         }
+      } catch {
+        // Network error — leave state unchanged
       }
     }
 
@@ -81,7 +85,8 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
     if (needAuth() || fAuthor) return;
     const prev = fAuthor;
     setFAuthor(true);
-    const result = await followUser(author.username, needAuth);
+    const result = await followUser(author.username);
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       setFAuthor(prev);
       flash(result.error);
@@ -94,7 +99,8 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
     if (needAuth() || fOrg) return;
     const prev = fOrg;
     setFOrg(true);
-    const result = await followOrg(org.slug, needAuth);
+    const result = await followOrg(org.slug);
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       setFOrg(prev);
       flash(result.error);
@@ -105,7 +111,8 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
 
   const handleMuteAuthor = async () => {
     if (needAuth()) return;
-    const result = await muteTarget({ targetType: 'author', targetId: authorId }, needAuth);
+    const result = await muteTarget({ targetType: 'author', targetId: authorId });
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       flash(result.error);
     } else {
@@ -115,7 +122,8 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
 
   const handleMuteOrg = async () => {
     if (needAuth()) return;
-    const result = await muteTarget({ targetType: 'org', targetId: org.id }, needAuth);
+    const result = await muteTarget({ targetType: 'org', targetId: org.id });
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       flash(result.error);
     } else {
@@ -127,7 +135,8 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
     if (needAuth()) return;
     let hasError = false;
     for (const t of tags) {
-      const result = await muteTarget({ targetType: 'tag', targetId: t, blogId }, needAuth);
+      const result = await muteTarget({ targetType: 'tag', targetId: t, blogId });
+      if (result.status === 401) return needAuth();
       if (!result.ok) hasError = true;
     }
     if (hasError) {
@@ -139,9 +148,9 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
 
   const handleReport = async () => {
     if (needAuth()) return;
-    setOpen(false);
     if (!confirm('Report this story to the moderators?')) return;
-    const result = await reportBlog(blogId, needAuth);
+    const result = await reportBlog(blogId);
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       flash(result.error);
     } else if (result.already) {
@@ -149,6 +158,7 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
     } else {
       flash('Reported, thank you');
     }
+    setOpen(false);
   };
 
   const handleToggleProfileVisibility = async () => {
@@ -156,7 +166,8 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
     const next = !coAuthorVisible;
     const prev = coAuthorVisible;
     setCoAuthorVisible(next);
-    const result = await toggleCoAuthorVisibility({ slugid: blogId, showOnProfile: next }, needAuth);
+    const result = await toggleCoAuthorVisibility({ slugid: blogId, showOnProfile: next });
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       setCoAuthorVisible(prev);
       flash(result.error);
@@ -167,18 +178,20 @@ export default function BlogDotsMenu({ blogId, authorId, author = {}, org = null
 
   const handleShowLess = async () => {
     if (needAuth()) return;
-    const result = await showLess({ blogId, tags }, needAuth);
+    const result = await showLess({ blogId, tags });
+    if (result.status === 401) return needAuth();
     if (!result.ok) {
       flash(result.error);
       return;
     }
     if (tags.length) {
-      const interestsResult = await removeInterests(tags, needAuth);
+      const interestsResult = await removeInterests(tags);
+      if (interestsResult.status === 401) return needAuth();
       if (interestsResult.ok && Array.isArray(interestsResult.data?.interests)) {
         window.dispatchEvent(new CustomEvent('lixblogs:interests-changed', { detail: { interests: interestsResult.data.interests } }));
       }
     }
-    flash('We\'ll show you less like this');
+    flash("We'll show you less like this");
   };
 
   const toggleHi = () => { onToggleHighlights?.(); setOpen(false); };
