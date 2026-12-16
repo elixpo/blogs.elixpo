@@ -9,7 +9,7 @@ npm install --global @elixpo/lixblogs-cli
 lixblogs --help
 ```
 
-Node.js 18 or newer is required.
+Node.js 20 or newer is required.
 
 ## Sign in
 
