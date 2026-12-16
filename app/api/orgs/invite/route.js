@@ -45,7 +45,7 @@ export async function POST(request) {
         if (!targetUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
         targetEmail = targetUser.email.toLowerCase().trim();
       } else if (email) {
-        targetUser = await db.prepare('SELECT id, email, username, display_name FROM users WHERE email = ?').bind(targetEmail).first();
+        targetUser = await db.prepare('SELECT id, email, username, display_name FROM users WHERE LOWER(email) = ?').bind(targetEmail).first();
       }
 
       // Check if already a member
@@ -62,7 +62,7 @@ export async function POST(request) {
       const expiresAt = expiresInHours ? now + (expiresInHours * 3600) : null;
       const inviteToken = crypto.randomUUID().replace(/-/g, '');
 
-      const existingInvite = await db.prepare('SELECT * FROM org_member_invites WHERE org_id = ? AND email = ?')
+      const existingInvite = await db.prepare('SELECT * FROM org_member_invites WHERE org_id = ? AND LOWER(email) = ?')
         .bind(orgId, targetEmail).first();
 
       let inviteId;
@@ -250,34 +250,73 @@ export async function PUT(request) {
       }
     }
 
-    // Handle general invite (by id) - legacy
+    // Handle general invite (by id) - legacy, with fallback to member invites
     if (inviteId) {
-      const invite = await db.prepare('SELECT * FROM org_invites WHERE id = ?').bind(inviteId).first();
-      if (!invite) return NextResponse.json({ error: 'Invite not found' }, { status: 404 });
+      let invite = await db.prepare('SELECT * FROM org_invites WHERE id = ?').bind(inviteId).first();
+
+      // Fallback: check member invites by invite_token
+      if (!invite) {
+        invite = await db.prepare('SELECT * FROM org_member_invites WHERE invite_token = ?').bind(inviteId).first();
+        if (!invite) return NextResponse.json({ error: 'Invite not found' }, { status: 404 });
+      }
+
+      const isMemberInvite = !!invite.invite_token;
 
       // Check expiry
       if (invite.expires_at && invite.expires_at < now) {
         return NextResponse.json({ error: 'Invite has expired' }, { status: 410 });
       }
 
-      // Check max uses
-      if (invite.max_uses && invite.uses >= invite.max_uses) {
+      // For general invites, check max uses
+      if (!isMemberInvite && invite.max_uses && invite.uses >= invite.max_uses) {
         return NextResponse.json({ error: 'Invite has reached max uses' }, { status: 410 });
       }
 
+      // For member invites, check if already resolved
+      if (isMemberInvite && invite.status !== 'pending') {
+        return NextResponse.json({ error: `Invite already ${invite.status}` }, { status: 409 });
+      }
+
+      // Verify the invite is for this user (member invites only)
+      if (isMemberInvite) {
+        const user = await db.prepare('SELECT id, email FROM users WHERE id = ?').bind(session.userId).first();
+        if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+
+        const emailMatch = (invite.email || '').toLowerCase() === (user.email || '').toLowerCase();
+        const userIdMatch = invite.user_id && invite.user_id === user.id;
+
+        if (!emailMatch && !userIdMatch) {
+          return NextResponse.json({ error: 'This invite is not for you' }, { status: 403 });
+        }
+      }
+
       // Check if already a member
+      const targetUserId = isMemberInvite ? user.id : session.userId;
       const existing = await db.prepare('SELECT user_id FROM org_members WHERE org_id = ? AND user_id = ?')
-        .bind(invite.org_id, session.userId).first();
+        .bind(invite.org_id, targetUserId).first();
       if (existing) {
+        if (isMemberInvite) {
+          // Update invite status to accepted
+          await db.prepare('UPDATE org_member_invites SET status = ?, updated_at = ? WHERE id = ?')
+            .bind('accepted', now, invite.id).run();
+          const org = await db.prepare('SELECT slug, name FROM orgs WHERE id = ?').bind(invite.org_id).first();
+          return NextResponse.json({ ok: true, orgSlug: org?.slug, orgName: org?.name, alreadyMember: true });
+        }
         return NextResponse.json({ error: 'Already a member' }, { status: 409 });
       }
 
       // Add as member
       await db.prepare('INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)')
-        .bind(invite.org_id, session.userId, invite.role, now).run();
+        .bind(invite.org_id, targetUserId, invite.role, now).run();
 
-      // Increment uses
-      await db.prepare('UPDATE org_invites SET uses = uses + 1 WHERE id = ?').bind(inviteId).run();
+      if (isMemberInvite) {
+        // Update invite status
+        await db.prepare('UPDATE org_member_invites SET status = ?, updated_at = ? WHERE id = ?')
+          .bind('accepted', now, invite.id).run();
+      } else {
+        // Increment uses for general invite
+        await db.prepare('UPDATE org_invites SET uses = uses + 1 WHERE id = ?').bind(inviteId).run();
+      }
 
       // Get org info for redirect
       const org = await db.prepare('SELECT slug, name FROM orgs WHERE id = ?').bind(invite.org_id).first();
@@ -332,17 +371,24 @@ export async function GET(request) {
     }
   }
 
-  // Legacy general invite preview
+  // Legacy general invite preview — also handles member invite tokens passed as inviteId
   if (inviteId) {
     try {
       const { getDB } = await import('../../../../lib/cloudflare');
       const db = getDB();
-      const invite = await db.prepare('SELECT * FROM org_invites WHERE id = ?').bind(inviteId).first();
-      if (!invite) return NextResponse.json({ error: 'Invite not found' }, { status: 404 });
-
       const now = Math.floor(Date.now() / 1000);
-      const expired = !!(invite.expires_at && invite.expires_at < now);
-      const maxed = !!(invite.max_uses && invite.uses >= invite.max_uses);
+
+      // First try general invite (org_invites)
+      let invite = await db.prepare('SELECT * FROM org_invites WHERE id = ?').bind(inviteId).first();
+
+      // Fallback: check member invites (org_member_invites) by invite_token
+      if (!invite) {
+        invite = await db.prepare('SELECT * FROM org_member_invites WHERE invite_token = ?').bind(inviteId).first();
+        if (!invite) return NextResponse.json({ error: 'Invite not found' }, { status: 404 });
+      }
+
+      const expired = !!invite.expires_at && invite.expires_at < now;
+      const maxed = invite.max_uses && invite.uses >= invite.max_uses;
       const org = await db.prepare('SELECT slug, name, tagline, description, logo_url, logo_r2_key, owner_id FROM orgs WHERE id = ?')
         .bind(invite.org_id).first();
       const owner = org ? await db.prepare('SELECT display_name, username FROM users WHERE id = ?').bind(org.owner_id).first() : null;
@@ -352,6 +398,20 @@ export async function GET(request) {
           .bind(invite.org_id, session.userId).first();
         alreadyMember = !!m;
       }
+
+      if (invite.invite_token) {
+        // Member invite response format
+        return NextResponse.json({
+          invite: { role: invite.role, status: invite.status, expired, valid: !expired && invite.status === 'pending' },
+          org: org ? { slug: org.slug, name: org.name, tagline: org.tagline || '', description: org.description, logo_url: org.logo_url || null } : null,
+          owner: owner ? { display_name: owner.display_name, username: owner.username } : null,
+          alreadyMember,
+          authed: !!session?.userId,
+          email: invite.email,
+        });
+      }
+
+      // General invite response format
       return NextResponse.json({
         invite: { role: invite.role, expired, maxed, valid: !expired && !maxed },
         org: org ? { slug: org.slug, name: org.name, tagline: org.tagline || '', description: org.description, logo_url: org.logo_url || null } : null,
