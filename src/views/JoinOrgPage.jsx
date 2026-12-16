@@ -29,7 +29,8 @@ export default function JoinOrgPage({ inviteId, inviteToken: propInviteToken }) 
     // Must be signed in first — bounce through sign-in and come back here.
     if (!user) {
       const token = inviteToken || inviteId;
-      const nextPath = `/org/join/${token}`;
+      // Preserve inviteToken query param for member invites
+      const nextPath = inviteToken ? `/org/join/${token}?inviteToken=${inviteToken}` : `/org/join/${token}`;
       window.location.href = `/sign-in?next=${encodeURIComponent(nextPath)}`;
       return;
     }

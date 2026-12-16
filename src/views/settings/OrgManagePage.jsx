@@ -373,7 +373,7 @@ export default function OrgManagePage({ slug }) {
   };
 
   const handleCopyMemberInviteLink = async (inviteToken) => {
-    const url = `${window.location.origin}/org/join/${inviteToken}`;
+    const url = `${window.location.origin}/org/join/${inviteToken}?inviteToken=${inviteToken}`;
     await navigator.clipboard.writeText(url);
   };
 
