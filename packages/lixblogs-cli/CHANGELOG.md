@@ -2,6 +2,10 @@
 
 Release notes are generated from merged pull requests. This file records contract-level changes that users must see before upgrading.
 
+## Unreleased
+
+- Count words in `lixblogs blog publish` using the same block rules as the API (table cells, link labels, joined inline runs, and nested children), preventing crashes on posts with tables.
+
 ## 1.8.0
 
 - Complete contest automation with lifecycle and ownership filters, eligibility controls, and private-draft deletion.
