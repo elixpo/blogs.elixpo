@@ -416,18 +416,18 @@ export const markdownRoundTripFixtures = [
     {
         id: "soft-line-break",
         markdown: "First line\nSecond line",
-        blocks: [paragraph("First line"), paragraph("Second line")],
-        expectedMarkdown: "First line\n\nSecond line",
+        blocks: [paragraph("First line Second line")],
+        expectedMarkdown: "First line Second line",
         roundTrip: "lossy",
-        loss: "Soft line breaks are represented as separate paragraphs.",
+        loss: "CommonMark hard-wrapped lines are joined with a space.",
     },
     {
         id: "heading-level-four",
         markdown: "#### Deep heading",
         blocks: [paragraph("#### Deep heading")],
-        expectedMarkdown: "#### Deep heading",
+        expectedMarkdown: "\\#### Deep heading",
         roundTrip: "lossy",
-        loss: "Heading levels 4–6 remain paragraph text instead of heading blocks.",
+        loss: "Heading levels 4–6 remain text and are escaped on export.",
     },
     {
         id: "nested-emphasis",
@@ -508,5 +508,262 @@ export const markdownRoundTripFixtures = [
         expectedMarkdown: "![Photo](https://example.com/photo.png)",
         roundTrip: "lossy",
         loss: "Whitespace around image destinations is trimmed.",
+    },
+    {
+        id: "escaped-leading-markers",
+        markdown: "\\# hashtag\n\n\\> quote\n\n\\- bullet\n\n1\\. numbered",
+        blocks: [
+            paragraph("# hashtag"),
+            paragraph("> quote"),
+            paragraph("- bullet"),
+            paragraph("1. numbered"),
+        ],
+        expectedMarkdown:
+            "\\# hashtag\n\n\\> quote\n\n\\- bullet\n\n1\\. numbered",
+        roundTrip: "exact",
+    },
+    {
+        id: "escaped-literal-dollars",
+        markdown: "cost \\$5 and \\$10",
+        blocks: [paragraph("cost $5 and $10")],
+        expectedMarkdown: "cost \\$5 and \\$10",
+        roundTrip: "exact",
+    },
+    {
+        id: "bold-inline-code",
+        markdown: "**`code`**",
+        blocks: [
+            {
+                type: "paragraph",
+                content: [text("code", { bold: true, code: true })],
+            },
+        ],
+        expectedMarkdown: "**`code`**",
+        roundTrip: "exact",
+    },
+    {
+        id: "nested-bullet-list",
+        markdown: "- parent\n  - child",
+        blocks: [
+            {
+                type: "bulletListItem",
+                content: [text("parent")],
+                children: [
+                    {
+                        type: "bulletListItem",
+                        content: [text("child")],
+                    },
+                ],
+            },
+        ],
+        expectedMarkdown: "- parent\n  - child",
+        roundTrip: "exact",
+    },
+    {
+        id: "table",
+        markdown: "| a | b |\n| --- | --- |",
+        blocks: [
+            {
+                type: "table",
+                content: {
+                    type: "tableContent",
+                    headerRows: 1,
+                    rows: [
+                        {
+                            cells: [[text("a")], [text("b")]],
+                        },
+                    ],
+                },
+            },
+        ],
+        expectedMarkdown: "| a | b |\n| --- | --- |",
+        roundTrip: "exact",
+    },
+    {
+        id: "hard-wrapped-paragraph",
+        markdown: "This is a hard\nwrapped paragraph.",
+        blocks: [paragraph("This is a hard wrapped paragraph.")],
+        expectedMarkdown: "This is a hard wrapped paragraph.",
+        roundTrip: "lossy",
+        loss: "CommonMark hard-wrapped lines are joined with a space.",
+    },
+    {
+        id: "cli-dollar-text",
+        markdown: "$5 and $10",
+        parseOptions: { enableMath: false },
+        blocks: [paragraph("$5 and $10")],
+        expectedMarkdown: "\\$5 and \\$10",
+        roundTrip: "lossy",
+        loss: "CLI import treats dollar amounts as text and export escapes them.",
+    },
+    {
+        id: "crlf-code-fence",
+        markdown: "```js\r\nconst answer = 42;\r\n```",
+        blocks: [
+            {
+                type: "codeBlock",
+                props: { language: "js" },
+                content: [text("const answer = 42;")],
+            },
+        ],
+        expectedMarkdown: "```js\nconst answer = 42;\n```",
+        roundTrip: "lossy",
+        loss: "CRLF line endings are normalized to LF.",
+    },
+    {
+        id: "blockquote-without-space",
+        markdown: ">quote",
+        blocks: [{ type: "quote", content: [text("quote")] }],
+        expectedMarkdown: "> quote",
+        roundTrip: "lossy",
+        loss: "Blockquote markers are normalized to include a space.",
+    },
+    {
+        id: "mention-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "paragraph",
+                content: [{ type: "mention", props: { username: "bob" } }],
+            },
+        ],
+        expectedMarkdown: "@bob",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Mention metadata is rendered as readable plain text.",
+    },
+    {
+        id: "date-inline-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "paragraph",
+                content: [
+                    { type: "dateInline", props: { date: "2026-12-16" } },
+                ],
+            },
+        ],
+        expectedMarkdown: "2026-12-16",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Date chips are rendered as their stored date.",
+    },
+    {
+        id: "blog-mention-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "paragraph",
+                content: [
+                    {
+                        type: "blogMention",
+                        props: { title: "Post title", slugid: "post-1" },
+                    },
+                ],
+            },
+        ],
+        expectedMarkdown: "Post title",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Blog mention metadata is rendered as its title.",
+    },
+    {
+        id: "org-mention-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "paragraph",
+                content: [
+                    {
+                        type: "orgMention",
+                        props: { name: "Elixpo", slug: "elixpo" },
+                    },
+                ],
+            },
+        ],
+        expectedMarkdown: "@elixpo",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Organization mention metadata is rendered as its slug.",
+    },
+    {
+        id: "inline-button-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "paragraph",
+                content: [
+                    {
+                        type: "inlineButton",
+                        props: {
+                            label: "Read more",
+                            href: "https://example.com",
+                        },
+                    },
+                ],
+            },
+        ],
+        expectedMarkdown: "[Read more](https://example.com)",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Inline buttons are rendered as Markdown links.",
+    },
+    {
+        id: "tabs-block-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "tabsBlock",
+                props: {
+                    tabs: JSON.stringify([
+                        { title: "First", subpageId: "page-1" },
+                    ]),
+                },
+            },
+        ],
+        expectedMarkdown: "Sub-pages:\n- First (page-1)",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Sub-page titles and IDs are rendered as a Markdown list.",
+    },
+    {
+        id: "table-of-contents-export",
+        markdown: "",
+        blocks: [{ type: "tableOfContents" }],
+        expectedMarkdown: "Table of Contents",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "The interactive table of contents becomes a text label.",
+    },
+    {
+        id: "canvas-block-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "canvasBlock",
+                props: { title: "Sketch", subpageId: "page-2" },
+            },
+        ],
+        expectedMarkdown: "Canvas: Sketch (page-2)",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "Canvas content is represented by its title and subpage ID.",
+    },
+    {
+        id: "pdf-embed-export",
+        markdown: "",
+        blocks: [
+            {
+                type: "pdfEmbed",
+                props: {
+                    title: "Paper",
+                    url: "https://example.com/paper.pdf",
+                },
+            },
+        ],
+        expectedMarkdown: "[Paper](https://example.com/paper.pdf)",
+        roundTrip: "lossy",
+        exportOnly: true,
+        loss: "PDF embeds are rendered as Markdown links.",
     },
 ];

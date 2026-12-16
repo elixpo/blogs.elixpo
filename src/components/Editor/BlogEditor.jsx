@@ -3931,7 +3931,9 @@ const BlogEditor = forwardRef(function BlogEditor(
                         }
 
                         // Parse markdown to blocks and update in real-time
-                        const newBlocks = parseMarkdownToBlocks(contentText);
+                        const newBlocks = parseMarkdownToBlocks(contentText, {
+                            linePerBlock: true,
+                        });
                         if (newBlocks.length === 0) return;
 
                         try {
@@ -4226,7 +4228,9 @@ const BlogEditor = forwardRef(function BlogEditor(
 
                         if (contentText) {
                             const finalBlocks =
-                                parseMarkdownToBlocks(contentText);
+                                parseMarkdownToBlocks(contentText, {
+                                    linePerBlock: true,
+                                });
                             const _special = new Set([
                                 "image",
                                 "mermaidBlock",
