@@ -2,7 +2,7 @@
 
 Release notes are generated from merged pull requests. This file records contract-level changes that users must see before upgrading.
 
-## Unreleased
+## 1.8.2
 
 - Raise the minimum supported Node.js version from 18 to 20 (EOL Node 18 dropped; CI tests the CLI on Node 20 and Node 22).
 
