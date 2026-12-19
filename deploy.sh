@@ -295,10 +295,28 @@ package_version_published() {
   local package_name="$1"
   local version="$2"
   local registry="https://registry.npmjs.org/"
-  local remote_version
-  remote_version=$(npm view "$package_name" version --registry "$registry" 2>/dev/null || true)
-  [ "$version" = "$remote_version" ] && return 0
-  [ -n "$(npm view "$package_name@$version" version --registry "$registry" 2>/dev/null || true)" ]
+  local output status=0
+
+  output=$(npm view "$package_name@$version" version --registry "$registry" 2>&1) || status=$?
+  if [ "$status" -eq 0 ]; then
+    [ -n "$output" ] && return 0
+    return 1
+  fi
+
+  case "$output" in
+    *E404*|*"404 Not Found"*|*"No match found for version"*|*"is not in this registry"*)
+      return 1
+      ;;
+    *)
+      if $DRY_RUN; then
+        echo "Warning: unable to verify $package_name@$version on $registry during dry run." >&2
+        return 1
+      fi
+      echo "Error: failed to check $package_name@$version on $registry:" >&2
+      printf '%s\n' "$output" >&2
+      exit 1
+      ;;
+  esac
 }
 
 bump_selected_packages() {
@@ -310,9 +328,10 @@ bump_selected_packages() {
   local directory
   while IFS= read -r directory; do
     [ -n "$directory" ] || continue
-    local package_name current_version did_bump bumps
+    local package_name start_version current_version did_bump bumps
     package_name=$(node -p "require('$directory/package.json').name")
-    current_version=$(node -p "require('$directory/package.json').version")
+    start_version=$(node -p "require('$directory/package.json').version")
+    current_version="$start_version"
     did_bump=false
     bumps=0
 
@@ -336,7 +355,7 @@ bump_selected_packages() {
 
     while package_version_published "$package_name" "$current_version"; do
       if [ "$bumps" -ge 100 ]; then
-        echo "Error: exceeded 100 version bumps for $package_name (last checked: $current_version)." >&2
+        echo "Error: exceeded 100 $BUMP bumps for $package_name (started at $start_version, last checked: $current_version)." >&2
         exit 1
       fi
       echo "==> Bumping $(basename "$directory") ($BUMP; $package_name@$current_version already published)..."

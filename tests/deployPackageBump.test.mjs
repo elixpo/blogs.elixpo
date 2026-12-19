@@ -32,9 +32,10 @@ describe('deploy package version bump & CLI manifest alignment', () => {
     assert.match(script, /package_version_published\(\)/);
     assert.match(script, /while package_version_published "\$package_name" "\$current_version"/);
     assert.match(script, /npm view "\$package_name@\$version" version --registry "\$registry"/);
+    assert.match(script, /\*E404\*/);
   });
 
-  it('keeps bumping until npm reports no published package for both CLI and lixeditor', { skip: !hasBash }, () => {
+  it('keeps bumping until npm reports E404 and fails closed on non-404 errors', { skip: !hasBash }, () => {
     const work = mkdtempSync(join(tmpdir(), 'lixblogs-bump-test-'));
     try {
       const binDir = join(work, 'bin');
@@ -56,8 +57,8 @@ describe('deploy package version bump & CLI manifest alignment', () => {
       writeFileSync(join(cliDir, 'package.json'), JSON.stringify({ name: '@elixpo/lixblogs-cli', version: '1.8.0' }, null, 2));
       writeFileSync(join(editorDir, 'package.json'), JSON.stringify({ name: '@elixpo/lixeditor', version: '2.8.13' }, null, 2));
 
-      // Mock npm binary supporting `view` (simulating 1.8.0, 1.8.1, 2.8.13, 2.8.14 published)
-      // and `version patch --no-git-tag-version`.
+      // Mock npm binary supporting `view` (simulating 1.8.0, 1.8.1, 2.8.13, 2.8.14 published,
+      // E404 for unpublished, and E503 when MOCK_NPM_FAIL=1) and `version patch --no-git-tag-version`.
       const mockNpm = `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
@@ -67,26 +68,18 @@ const published = new Set([
   '@elixpo/lixeditor@2.8.13',
   '@elixpo/lixeditor@2.8.14',
 ]);
-const latest = {
-  '@elixpo/lixblogs-cli': '1.8.1',
-  '@elixpo/lixeditor': '2.8.14',
-};
 if (args[0] === 'view') {
-  const spec = args[1];
-  if (spec.includes('@') && !spec.endsWith('/lixblogs-cli') && !spec.endsWith('/lixeditor')) {
-    const at = spec.lastIndexOf('@');
-    if (at > 0) {
-      if (published.has(spec)) {
-        process.stdout.write(spec.slice(at + 1) + '\\n');
-        process.exit(0);
-      }
-      process.exit(1);
-    }
+  if (process.env.MOCK_NPM_FAIL === '1') {
+    process.stderr.write('npm error code E503\\nnpm error 503 Service Unavailable\\n');
+    process.exit(1);
   }
-  if (latest[spec]) {
-    process.stdout.write(latest[spec] + '\\n');
+  const spec = args[1];
+  const at = spec.lastIndexOf('@');
+  if (at > 0 && published.has(spec)) {
+    process.stdout.write(spec.slice(at + 1) + '\\n');
     process.exit(0);
   }
+  process.stderr.write('npm error code E404\\nnpm error 404 No match found for version\\n');
   process.exit(1);
 }
 if (args[0] === 'version') {
@@ -128,6 +121,14 @@ bump_selected_packages
       assert.equal(cliPkg.version, '1.8.2');
       assert.equal(editorPkg.version, '2.8.15');
       assert.equal(rootLock.packages['packages/lixeditor'].version, '2.8.15');
+
+      const failRes = spawnSync('bash', ['-c', harness], {
+        cwd: work,
+        env: { ...process.env, MOCK_NPM_FAIL: '1', PATH: `${binDir}:${process.env.PATH}` },
+        encoding: 'utf8',
+      });
+      assert.notEqual(failRes.status, 0);
+      assert.match(failRes.stderr, /failed to check/);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
