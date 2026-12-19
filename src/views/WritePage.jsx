@@ -27,6 +27,7 @@ import { generateBlogBanner, generatePixelAvatar } from "../utils/pixelAvatar";
 import ContextualTipToast, { emitContextualTip } from "../components/ContextualTipToast";
 import TagComposer from "../components/Editor/TagComposer";
 import { normalizeCanonicalUrl } from "../../lib/canonicalUrl";
+import { blocksToMarkdown } from "../../lib/markdown.js";
 
 function escapeExportHtml(value) {
     return String(value || "").replace(
@@ -1115,10 +1116,7 @@ export default function WritePage({ slugid }) {
             const data = await r.json().catch(() => ({}));
             if (!r.ok || !data.version)
                 throw new Error(data.error || "This version could not be loaded");
-            const editor = editorRef.current?.getEditor?.();
-            const versionMarkdown = editor
-                ? await editor.blocksToMarkdownLossy(data.version.content)
-                : JSON.stringify(data.version.content, null, 2);
+            const versionMarkdown = blocksToMarkdown(data.version.content);
             setVersionPreview({ ...data.version, markdown: versionMarkdown });
         } catch (error) {
             setHistoryError(error.message || "This version could not be loaded");

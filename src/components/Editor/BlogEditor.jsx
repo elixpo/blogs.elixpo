@@ -53,6 +53,7 @@ import {
 import { getLixShikiHighlighter } from "../../utils/shikiHighlighter";
 import { clearInheritedBlockTextColors } from "../../utils/blockColorNormalization";
 import { parseChecklistShortcut } from "../../utils/checklistShortcut";
+import { blocksToMarkdown, parseMarkdownToBlocks } from "../../../lib/markdown.js";
 import { getHeadingSection } from "../../utils/headingSections";
 import AICommandMenu from "./AICommandMenu";
 import AISelectionToolbar from "./AISelectionToolbar";
@@ -2157,8 +2158,7 @@ const BlogEditor = forwardRef(function BlogEditor(
             getEditor: () => editor,
             getBlocks: () => editor.document,
             getHTML: async () => await getCustomHTML(),
-            getMarkdown: async () =>
-                await editor.blocksToMarkdownLossy(editor.document),
+            getMarkdown: async () => blocksToMarkdown(editor.document),
         }),
         [editor, getCustomHTML],
     );
@@ -3798,10 +3798,6 @@ const BlogEditor = forwardRef(function BlogEditor(
                     await import("../../ai/agent");
                 const { AGENT_SYSTEM_PROMPT, EDIT_SYSTEM_PROMPT } =
                     await import("../../ai/prompts");
-                const { parseMarkdownToBlocks } = await import(
-                    "./markdownToBlocks"
-                );
-
                 // Get or create lixsearch session for this blog
                 const sessionId = await getOrCreateSession(blogId);
 
@@ -3935,7 +3931,9 @@ const BlogEditor = forwardRef(function BlogEditor(
                         }
 
                         // Parse markdown to blocks and update in real-time
-                        const newBlocks = parseMarkdownToBlocks(contentText);
+                        const newBlocks = parseMarkdownToBlocks(contentText, {
+                            linePerBlock: true,
+                        });
                         if (newBlocks.length === 0) return;
 
                         try {
@@ -4230,7 +4228,9 @@ const BlogEditor = forwardRef(function BlogEditor(
 
                         if (contentText) {
                             const finalBlocks =
-                                parseMarkdownToBlocks(contentText);
+                                parseMarkdownToBlocks(contentText, {
+                                    linePerBlock: true,
+                                });
                             const _special = new Set([
                                 "image",
                                 "mermaidBlock",

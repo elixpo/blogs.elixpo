@@ -6,6 +6,7 @@ import { BlockNoteView } from '@blocknote/mantine';
 import { BlogImageBlock } from '../../lixeditor/src/blocks/ImageBlock';
 import { DateInline } from '../../lixeditor/src/blocks/DateInline';
 import LinkPreviewTooltip, { useLinkPreview } from '../../lixeditor/src/editor/LinkPreviewTooltip';
+import { blocksToMarkdown } from '../../../lib/markdown.js';
 import './styles.css';
 
 // VS Code API
@@ -190,7 +191,7 @@ function LixEditorApp() {
   const handleExportMarkdown = useCallback(async () => {
     if (!editorRef.current) return;
     try {
-      const md = await editorRef.current.blocksToMarkdownLossy(editorRef.current.document);
+      const md = blocksToMarkdown(editorRef.current.document);
       vscode.postMessage({ type: 'exportMarkdown', markdown: md });
     } catch {}
   }, []);
