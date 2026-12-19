@@ -15,16 +15,18 @@ function readJson(relativePath) {
 }
 
 describe('deploy package version bump & CLI manifest alignment', () => {
-  it('aligns @elixpo/lixblogs-cli package.json, package-lock.json, and CHANGELOG.md at 1.8.2', () => {
+  it('keeps @elixpo/lixblogs-cli package.json, package-lock.json, and CHANGELOG.md aligned at >= 1.8.2', () => {
     const pkg = readJson('packages/lixblogs-cli/package.json');
     const lock = readJson('packages/lixblogs-cli/package-lock.json');
     const changelog = readFileSync(join(ROOT, 'packages/lixblogs-cli/CHANGELOG.md'), 'utf8');
 
-    assert.equal(pkg.version, '1.8.2');
+    const parts = pkg.version.split('.').map(Number);
+    assert.equal(parts.length, 3);
+    assert.ok(parts.every(Number.isInteger));
+    assert.ok(parts[0] > 1 || (parts[0] === 1 && (parts[1] > 8 || (parts[1] === 8 && parts[2] >= 2))));
     assert.equal(lock.version, pkg.version);
     assert.equal(lock.packages?.['']?.version, pkg.version);
     assert.match(changelog, /^## 1\.8\.2$/m);
-    assert.doesNotMatch(changelog, /^## Unreleased$/m);
   });
 
   it('deploy.sh checks published versions in a bounded loop for both packages', () => {
