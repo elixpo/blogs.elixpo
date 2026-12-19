@@ -6,6 +6,10 @@ Release notes are generated from merged pull requests. This file records contrac
 
 - Clarify `--cover-zoom` help text as a `0.5` to `4` factor (`1 = no zoom`) and validate `--cover-zoom`, `--cover-x`, `--cover-y`, and `--license` locally before API requests.
 
+## 1.8.2
+
+- Raise the minimum supported Node.js version from 18 to 20 (EOL Node 18 dropped; CI tests the CLI on Node 20 and Node 22).
+
 ## 1.8.0
 
 - Complete contest automation with lifecycle and ownership filters, eligibility controls, and private-draft deletion.
