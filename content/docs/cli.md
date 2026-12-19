@@ -161,7 +161,7 @@ lixblogs collab accept BLOG_ID --yes
 lixblogs collab decline BLOG_ID --yes
 ```
 
-Collaboration commands require `lixblogs:blog:collab` (read) or `lixblogs:blog:collab:write` (mutations). Roles are `viewer`, `editor`, or `admin`. Invitations are separate from active collaborators; `collab invitations` lists your pending invites, `collab list` shows active collaborators on a blog.
+Collaboration commands require `lixblogs:collaboration:read` (read) or `lixblogs:collaboration:write` (mutations). Roles are `viewer`, `editor`, or `admin`. Invitations are separate from active collaborators; `collab invitations` lists your pending invites, `collab list` shows active collaborators on a blog.
 
 ## Creator analytics
 
@@ -184,7 +184,7 @@ lixblogs notification read NOTIFICATION_ID --yes --json
 lixblogs notification read --all --yes --json
 ```
 
-Notification commands require `lixblogs:notifications:read`. Read-all and single-item mutations require explicit confirmation unless automation passes `--yes` or `--no-input --json`.
+Notification commands require `lixblogs:notifications:read`. Only `notification read --all` requires explicit confirmation via `--yes`; single-item `notification read ID` does not. `--no-input --json` without `--yes` will fail with exit code 5.
 
 ## Writing contests
 

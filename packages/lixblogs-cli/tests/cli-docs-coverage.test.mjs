@@ -1,10 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMANDS } from '../src/cli/help.js';
 
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const DOCS_PATH = new URL('../../../content/docs/cli.md', import.meta.url);
 
 // Commands that are documented as aliases in cli.md:22
@@ -73,7 +71,7 @@ test('all CLI commands are documented in content/docs/cli.md', () => {
     // Check if this command (or a prefix) is documented
     let found = false;
     for (const documented of documentedCommands) {
-      if (documented === cmdKey || documented.startsWith(cmdKey + ' ') || cmdKey.startsWith(documented + ' ')) {
+      if (documented === cmdKey || documented.startsWith(cmdKey + ' ')) {
         found = true;
         break;
       }
