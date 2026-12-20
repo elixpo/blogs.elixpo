@@ -110,7 +110,7 @@ export default function JoinOrgPage({ inviteId, inviteToken: propInviteToken }) 
   const ownerName = data?.owner?.display_name || data?.owner?.username || '';
   const inviterName = data?.inviter?.display_name || data?.inviter?.username || '';
   const avatar = org?.logo_url || (org ? generatePixelAvatar(org.slug) : '');
-  const isMemberInvite = !!inviteToken;
+  const isMemberInvite = Boolean(inviteToken || data?.invite?.status);
   const inviteStatus = data?.invite?.status;
 
   return (

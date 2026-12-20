@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 
 // Set SESSION_SECRET for testing
 process.env.SESSION_SECRET = 'test-session-secret-for-testing-only-32-chars-long!!';
@@ -124,7 +124,7 @@ const SCHEMA = `
 `;
 
 function setup() {
-  const sqlite = new Database(':memory:');
+  const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(SCHEMA);
 
   const now = Math.floor(Date.now() / 1000);

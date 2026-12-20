@@ -278,8 +278,9 @@ export async function PUT(request) {
       }
 
       // Verify the invite is for this user (member invites only)
+      let user;
       if (isMemberInvite) {
-        const user = await db.prepare('SELECT id, email FROM users WHERE id = ?').bind(session.userId).first();
+        user = await db.prepare('SELECT id, email FROM users WHERE id = ?').bind(session.userId).first();
         if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
         const emailMatch = (invite.email || '').toLowerCase() === (user.email || '').toLowerCase();
@@ -288,6 +289,13 @@ export async function PUT(request) {
         if (!emailMatch && !userIdMatch) {
           return NextResponse.json({ error: 'This invite is not for you' }, { status: 403 });
         }
+      }
+
+      // Declining a member invite: just mark declined, don't add as member
+      if (isMemberInvite && action === 'decline') {
+        await db.prepare('UPDATE org_member_invites SET status = ?, updated_at = ? WHERE id = ?')
+          .bind('declined', now, invite.id).run();
+        return NextResponse.json({ ok: true, declined: true });
       }
 
       // Check if already a member
@@ -305,7 +313,7 @@ export async function PUT(request) {
         return NextResponse.json({ error: 'Already a member' }, { status: 409 });
       }
 
-      // Add as member
+      // Add as member (accept for member invites, or join for general invites)
       await db.prepare('INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)')
         .bind(invite.org_id, targetUserId, invite.role, now).run();
 
@@ -401,10 +409,12 @@ export async function GET(request) {
 
       if (invite.invite_token) {
         // Member invite response format
+        const inviter = await db.prepare('SELECT display_name, username, avatar_url FROM users WHERE id = ?').bind(invite.invited_by).first();
         return NextResponse.json({
           invite: { role: invite.role, status: invite.status, expired, valid: !expired && invite.status === 'pending' },
           org: org ? { slug: org.slug, name: org.name, tagline: org.tagline || '', description: org.description, logo_url: org.logo_url || null } : null,
           owner: owner ? { display_name: owner.display_name, username: owner.username } : null,
+          inviter: inviter ? { display_name: inviter.display_name, username: inviter.username, avatar_url: inviter.avatar_url } : null,
           alreadyMember,
           authed: !!session?.userId,
           email: invite.email,

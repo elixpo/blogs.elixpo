@@ -102,6 +102,7 @@ export default function OrgManagePage({ slug }) {
   const [creatingMemberInvite, setCreatingMemberInvite] = useState(false);
   const [memberInviteError, setMemberInviteError] = useState('');
   const [memberInviteSuccess, setMemberInviteSuccess] = useState('');
+  const [memberInviteEmailSent, setMemberInviteEmailSent] = useState(true);
 
   // Collection state
   const [newColName, setNewColName] = useState('');
@@ -359,6 +360,7 @@ export default function OrgManagePage({ slug }) {
       const data = await res.json();
       if (res.ok) {
         setMemberInviteSuccess(`Invitation sent to ${data.email}`);
+        setMemberInviteEmailSent(data.emailSent !== false);
         setMemberEmail('');
         setMemberUsername('');
         setMemberExpiry('');
@@ -787,9 +789,9 @@ export default function OrgManagePage({ slug }) {
             <div className="flex items-center justify-between">
               <p className="text-[13px] text-[var(--text-muted)]">
                 {members.length} member{members.length === 1 ? '' : 's'}
-                {memberInvites.length > 0 && (
+                {memberInvites.filter(inv => inv.status === 'pending').length > 0 && (
                   <span className="ml-2 text-[11px] px-2 py-0.5 rounded-full bg-[#9b7bf7]/10 text-[#9b7bf7] border border-[#9b7bf7]/20 font-medium">
-                    {memberInvites.length} pending
+                    {memberInvites.filter(inv => inv.status === 'pending').length} pending
                   </span>
                 )}
               </p>
@@ -1006,6 +1008,12 @@ export default function OrgManagePage({ slug }) {
               </div>
               {memberInviteError && <p className="text-[11px] text-[#f87171]">{memberInviteError}</p>}
               {memberInviteSuccess && <p className="text-[11px] text-[#4ade80]">{memberInviteSuccess}</p>}
+              {!memberInviteEmailSent && memberInviteSuccess && (
+                <p className="text-[11px] text-[#f87171] flex items-center gap-1">
+                  <ion-icon name="mail-outline" style={{ fontSize: '14px' }} />
+                  Email could not be sent. Copy the invite link from the Member Invitations list below and share it manually.
+                </p>
+              )}
             </div>
 
             {/* Direct invite by username (immediate add) */}
