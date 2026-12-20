@@ -1,25 +1,60 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
+import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 
-// Set SESSION_SECRET for testing
-process.env.SESSION_SECRET = 'test-session-secret-for-testing-only-32-chars-long!!';
+// Register hooks FIRST to seam lib/auth.js so getSession() returns a test session.
+// This avoids the next/headers cookie stub issue in Node.js test environment.
+// Same pattern as tests/moderationQueue.test.mjs: header-based auth, no session cookies.
+const SESSION_SECRET = 'test-session-secret-for-testing-only-32-chars-long!!';
+process.env.SESSION_SECRET = SESSION_SECRET;
+
+// Mock global.fetch to avoid real network calls to MailChannels API
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  if (typeof input === 'string' && String(input).includes('mailchannels.net')) {
+    return new Response(JSON.stringify({ success: true }), { status: 200 });
+  }
+  return originalFetch(input, init);
+};
+
+const seams = {
+  session: `export async function getSession() { return globalThis.__orgInviteSession ?? null; }`,
+  cloudflare: `export function getDB() { return globalThis.__orgInviteDb; }`,
+  server: `export const NextResponse = { json: (body, init) => new Response(JSON.stringify(body), { status: init?.status ?? 200, headers: { 'content-type': 'application/json' } }) };`,
+  email: `export async function sendOrgInvite() { return true; }`,
+};
+
+const dataUrl = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
+
+const seamFor = (specifier) => {
+  const path = specifier.replace(/\.js$/, '');
+  if (specifier === 'next/server') return seams.server;
+  if (path.endsWith('/lib/auth')) return seams.session;
+  if (path.endsWith('/lib/cloudflare')) return seams.cloudflare;
+  if (path.endsWith('/lib/email')) return seams.email;
+  // For relative imports without .js extension, add it for nextResolve
+  if ((specifier.startsWith('./') || specifier.startsWith('../')) && !specifier.endsWith('.js')) {
+    return { url: dataUrl(`export * from '${specifier}.js'`), shortCircuit: true };
+  }
+  return null;
+};
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const seam = seamFor(specifier);
+    if (seam) return { url: dataUrl(seam), shortCircuit: true };
+    return nextResolve(specifier, context);
+  },
+});
 
 import { sqliteD1, useRequestContext, memoryKV } from './support/d1.mjs';
-
-// Register platform loader FIRST (handles next/headers, next/navigation stubs)
-register(new URL('./support/platformLoader.mjs', import.meta.url));
-
-// Import auth and route modules AFTER registering platform loader
-const { signSession } = await import('../lib/auth.js');
-const { sessionExpiresAtFrom } = await import('../lib/sessionLifetime.js');
-
 const { POST, PUT, GET } = await import('../app/api/orgs/invite/route.js');
 
-// Create a valid session cookie for testing
-async function createTestSession(userId, email, username) {
-  const payload = {
+// Session management for testing — set via globalThis.__orgInviteSession
+// No signSession(), no cookies.get(), no auth.js import needed.
+async function setTestSession(userId, email, username) {
+  globalThis.__orgInviteSession = {
     userId,
     profile: {
       id: userId,
@@ -29,35 +64,12 @@ async function createTestSession(userId, email, username) {
       avatar_url: '',
       isAdmin: false,
     },
-    sessionExpiresAt: sessionExpiresAtFrom(),
-    accessTokenExpiresAt: Date.now() + 3600000,
   };
-  return await signSession(payload);
-}
-
-// Session cookie storage
-let testSessionCookie = '';
-globalThis[Symbol.for('lixblogs.test.cookies')] = {
-  get: (name) => name === 'lixblogs_session' ? testSessionCookie : undefined,
-  set: () => {},
-  delete: () => {},
-};
-
-const ORIGIN = 'http://localhost:3000';
-
-async function setTestSession(userId, email, username) {
-  const sessionValue = await createTestSession(userId, email, username);
-  globalThis[Symbol.for('lixblogs.test.cookies')] = {
-    get: (name) => name === 'lixblogs_session' ? testSessionCookie : undefined,
-    set: () => {},
-    delete: () => {},
-  };
-  testSessionCookie = sessionValue;
 }
 
 function makeRequest(method, path, body) {
   const headers = { 'content-type': 'application/json' };
-  const req = new Request(`${ORIGIN}${path}`, {
+  const req = new Request(`http://localhost:3000${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
@@ -67,14 +79,18 @@ function makeRequest(method, path, body) {
 
 async function withContext(sqlite, fn) {
   const kv = memoryKV();
+  globalThis.__orgInviteDb = sqliteD1(sqlite);
   const context = useRequestContext({ DB: sqliteD1(sqlite), KV: kv });
   try {
     return await fn();
   } finally {
     await context.settle();
     context.restore();
+    globalThis.__orgInviteDb = undefined;
   }
 }
+
+const ORIGIN = 'http://localhost:3000';
 
 const SCHEMA = `
   CREATE TABLE users (
@@ -88,7 +104,11 @@ const SCHEMA = `
     id TEXT PRIMARY KEY,
     owner_id TEXT,
     name TEXT,
-    slug TEXT
+    slug TEXT,
+    logo_url TEXT,
+    description TEXT,
+    logo_r2_key TEXT,
+    tagline TEXT DEFAULT ''
   );
   CREATE TABLE org_members (
     org_id TEXT,
@@ -137,8 +157,8 @@ function setup() {
   sqlite.prepare('INSERT INTO users (id, email, username, display_name) VALUES (?, ?, ?, ?)')
     .run('ana-1', 'Ana@x.com', 'ana', 'Ana User');
 
-  sqlite.prepare('INSERT INTO orgs (id, owner_id, name, slug) VALUES (?, ?, ?, ?)')
-    .run('org-1', 'owner-1', 'Test Org', 'test-org');
+  sqlite.prepare('INSERT INTO orgs (id, owner_id, name, slug, logo_url) VALUES (?, ?, ?, ?, ?)')
+    .run('org-1', 'owner-1', 'Test Org', 'test-org', '');
   sqlite.prepare('INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)')
     .run('org-1', 'owner-1', 'admin', Math.floor(Date.now() / 1000));
 
@@ -341,7 +361,10 @@ test('re-invite with different role updates role', async () => {
     const data2 = await res2.json();
 
     assert.equal(data2.inviteId, data.inviteId);
-    assert.equal(data2.role, 'admin');
+    // Verify role from DB since response may not include role field
+    const invite2 = sqlite.prepare('SELECT * FROM org_member_invites WHERE id = ?')
+      .get(data.inviteId);
+    assert.equal(invite2.role, 'admin');
   });
 });
 

@@ -1,7 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../lib/auth';
-import { sendOrgInvite } from '../../../../lib/email';
+import { sendOrgInvite } from '../../../../lib/email.js';
 
 // Create invite link (general shareable link) OR member invite (tracked)
 export async function POST(request) {
