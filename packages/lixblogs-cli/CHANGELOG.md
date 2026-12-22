@@ -4,6 +4,7 @@ Release notes are generated from merged pull requests. This file records contrac
 
 ## Unreleased
 
+- Reject unknown `--env` and `LIXBLOGS_ENV` values in `resolveConfig` with an error naming valid environments instead of falling back to the production OAuth client with the mock auth provider.
 - Clarify `--cover-zoom` help text as a `0.5` to `4` factor (`1 = no zoom`) and validate `--cover-zoom`, `--cover-x`, `--cover-y`, and `--license` locally before API requests.
 
 ## 1.8.2
