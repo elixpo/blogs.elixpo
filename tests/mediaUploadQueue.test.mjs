@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test, { after, before, mock } from "node:test";
 
-// Node 22 has Blob/fetch/Response/crypto.randomUUID, but no window/indexedDB.
-// The queue dispatches CustomEvents on window and falls back to memory when
-// IndexedDB is unavailable.
 globalThis.window ??= new EventTarget();
 if (typeof globalThis.CustomEvent === "undefined") {
     globalThis.CustomEvent = class CustomEvent extends Event {
@@ -14,8 +11,6 @@ if (typeof globalThis.CustomEvent === "undefined") {
     };
 }
 
-// The queue uses real setTimeout waits (500/1000ms backoff, 2s polling). Speed
-// them up so the suite stays offline and well under 10 seconds.
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 before(() => {
     globalThis.setTimeout = (fn, ms = 0, ...args) =>
