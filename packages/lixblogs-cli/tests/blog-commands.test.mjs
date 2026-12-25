@@ -47,6 +47,24 @@ test('Markdown conversion accepts task lists with optional bullets', () => {
   assert.equal(blocksToMarkdown(blocks), '- [ ] Draft the post\n\n- [x] Publish the post');
 });
 
+test('CLI Markdown import preserves CommonMark file behavior', () => {
+  const wrapped = markdownToBlocks('This is a hard\nwrapped paragraph.');
+  assert.deepEqual(wrapped, [{
+    type: 'paragraph',
+    content: [{ type: 'text', text: 'This is a hard wrapped paragraph.' }],
+  }]);
+
+  const dollars = markdownToBlocks('$5 and $10');
+  assert.deepEqual(dollars, [{
+    type: 'paragraph',
+    content: [{ type: 'text', text: '$5 and $10' }],
+  }]);
+
+  const code = markdownToBlocks('```js\r\nconst answer = 42;\r\n```');
+  assert.equal(code[0].content[0].text, 'const answer = 42;');
+  assert.equal(markdownToBlocks('>quote')[0].type, 'quote');
+});
+
 test('create dry-run validates input without calling the API', async () => {
   let called = false;
   const result = await blogCreate({

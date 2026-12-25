@@ -37,6 +37,7 @@ import { PDFEmbedBlock } from '../blocks/PDFEmbedBlock';
 import LinkPreviewTooltip, { useLinkPreview, setLinkPreviewEndpoint } from './LinkPreviewTooltip';
 import { LixUploadContext } from './uploadConfig';
 import { renderBlocksToHTML } from '../preview/renderBlocks';
+import { blocksToMarkdown } from '../../../../lib/markdown.js';
 
 // Default code block languages
 const DEFAULT_LANGUAGES = {
@@ -203,7 +204,7 @@ const LixEditor = forwardRef(function LixEditor({
     getHTML: () => renderBlocksToHTML(editor.document),
     // BlockNote's lossy HTML, if a consumer wants the editor-DOM flavour instead.
     getHTMLLossy: async () => await editor.blocksToHTMLLossy(editor.document),
-    getMarkdown: async () => await editor.blocksToMarkdownLossy(editor.document),
+    getMarkdown: async () => blocksToMarkdown(editor.document),
     // Insert a ready image block with the URL already set (host-driven insert).
     insertImage: (url, opts = {}) => {
       if (!url) return;

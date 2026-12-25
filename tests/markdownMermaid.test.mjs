@@ -5,7 +5,7 @@ import {
   extractMermaidPaste,
 } from '../src/utils/markdownMermaid.js';
 import { normalizeMermaidSource } from '../src/utils/mermaidConfig.js';
-import { parseMarkdownToBlocks } from '../src/components/Editor/markdownToBlocks.js';
+import { parseMarkdownToBlocks } from '../lib/markdown.js';
 
 test('Mermaid fences are extracted across casing, spacing, and CRLF newlines', () => {
   const markdown = [
