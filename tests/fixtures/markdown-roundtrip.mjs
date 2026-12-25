@@ -580,6 +580,26 @@ export const markdownRoundTripFixtures = [
         roundTrip: "exact",
     },
     {
+        id: "multiline-table-cell",
+        markdown: "| Notes | Count |\n| --- | --- |\n| first&#10;second | 7 |\n| <br> \\| &#38;#10; | &#38;#38; |",
+        blocks: [
+            {
+                type: "table",
+                content: {
+                    type: "tableContent",
+                    headerRows: 1,
+                    rows: [
+                        { cells: [[text("Notes")], [text("Count")]] },
+                        { cells: [[text("first\nsecond")], [text("7")]] },
+                        { cells: [[text("<br> | &#10;")], [text("&#38;")]] },
+                    ],
+                },
+            },
+        ],
+        expectedMarkdown: "| Notes | Count |\n| --- | --- |\n| first&#10;second | 7 |\n| <br> \\| &#38;#10; | &#38;#38; |",
+        roundTrip: "exact",
+    },
+    {
         id: "hard-wrapped-paragraph",
         markdown: "This is a hard\nwrapped paragraph.",
         blocks: [paragraph("This is a hard wrapped paragraph.")],

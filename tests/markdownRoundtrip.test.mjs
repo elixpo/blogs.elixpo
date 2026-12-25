@@ -5,7 +5,7 @@ import { blocksToMarkdown, parseMarkdownToBlocks } from "../lib/markdown.js";
 import { markdownRoundTripFixtures } from "./fixtures/markdown-roundtrip.mjs";
 
 test("Markdown fixture corpus documents conversion and round-trip behavior", async (t) => {
-    assert.equal(markdownRoundTripFixtures.length, 63);
+    assert.equal(markdownRoundTripFixtures.length, 64);
 
     for (const fixture of markdownRoundTripFixtures) {
         await t.test(fixture.id, () => {
