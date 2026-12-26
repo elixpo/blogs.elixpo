@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { getDB } from '../../../lib/cloudflare';
 import { safeJsonLd } from '../../../src/utils/seoContent';
+import TopicFollowButton from '../../../src/components/TopicFollowButton';
 
 const SITE_URL = 'https://blogs.elixpo.com';
 
@@ -94,6 +95,7 @@ export default async function TagPage({ params }) {
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#9b7bf7]">Topic</p>
           <h1 className="mt-2 text-4xl font-extrabold">{label}</h1>
           <p className="mt-3 text-sm" style={{ color: 'var(--text-muted)' }}>{data.blogs.length} published {data.blogs.length === 1 ? 'story' : 'stories'}</p>
+          <TopicFollowButton tag={data.tag} />
         </header>
         <section aria-label={`${label} stories`}>
           {data.blogs.map((blog) => (
