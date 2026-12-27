@@ -4,6 +4,7 @@ import { getSession } from '../../../lib/auth';
 import { STAFF_ORG_ID } from '../../../lib/staff';
 import { diversifyBlogs, loadRecommendationContext, rankBlogs, stripInternalRecommendationFields } from '../../../lib/recommendations';
 import { batchQuery } from '../../../lib/d1Batch';
+import { normalizeTopicTag } from '../../../lib/topicFilters';
 
 const BLOG_FIELDS = `b.id, b.slug, b.secret, b.title, b.subtitle, b.excerpt, b.cover_image_r2_key, b.page_emoji,
   b.author_id, b.published_as, b.published_at, b.read_time_minutes,
@@ -17,6 +18,7 @@ const EXCLUDE_SECRET = ' AND b.secret = 0';
 
 // Keep the test author ("selenium-cutlet") out of every feed surface.
 const EXCLUDE_TEST = " AND b.author_id NOT IN (SELECT id FROM users WHERE LOWER(username) = 'selenium-cutlet')";
+const EXCLUDE_DELETED = " AND b.deleted_at IS NULL";
 const MAX_FEED_CANDIDATES = 200;
 
 /**
@@ -38,7 +40,11 @@ export async function GET(request) {
   const maxPage = Math.max(1, Math.floor(MAX_FEED_CANDIDATES / limit));
   const page = Number.isFinite(rawPage) ? Math.min(Math.max(rawPage, 1), maxPage) : 1;
   const filterType = searchParams.get('filter') || '';
-  const filterTag = searchParams.get('tag') || '';
+  const rawTag = searchParams.get('tag');
+  const filterTag = normalizeTopicTag(rawTag || '');
+  if (rawTag !== null && !filterTag) {
+    return NextResponse.json({ posts: [], page: 1, hasMore: false }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   const offset = (page - 1) * limit;
 
   const session = await getSession().catch(() => null);
@@ -128,7 +134,7 @@ async function queryFollowing(db, userId, now, limit, offset) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET} AND b.published_at > ?
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}${EXCLUDE_DELETED} AND b.published_at > ?
       AND (
         b.author_id IN (SELECT following_id FROM follows WHERE follower_id = ? AND following_type = 'user')
         OR b.published_as IN (
@@ -156,7 +162,7 @@ async function queryFollowedReposts(db, userId, now, limit) {
     FROM reposts r
     JOIN blogs b ON b.id = r.blog_id
     WHERE r.user_id IN (SELECT following_id FROM follows WHERE follower_id = ? AND following_type = 'user')
-      AND b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}
+      AND b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}${EXCLUDE_DELETED}
       AND b.author_id != ?
       AND r.created_at > ?
     ORDER BY r.created_at DESC
@@ -172,7 +178,7 @@ async function queryInterests(db, userId, now, limit) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST} AND b.published_at > ?
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED} AND b.published_at > ?
       AND b.id IN (
         SELECT blog_id FROM blog_tags WHERE LOWER(tag) IN (
           SELECT LOWER(tag) FROM user_interests WHERE user_id = ?
@@ -195,7 +201,7 @@ async function queryTrending(db, now, limit, offset) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST} AND b.published_at > ?
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED} AND b.published_at > ?
     ORDER BY
       ROW_NUMBER() OVER (
         PARTITION BY b.author_id
@@ -214,7 +220,7 @@ async function queryFeatured(db, now, limit, offset) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}
       AND b.published_as = ?
     ORDER BY
       ROW_NUMBER() OVER (PARTITION BY b.author_id ORDER BY b.published_at DESC, b.id DESC),
@@ -240,7 +246,7 @@ async function queryByTag(db, tag, now, limit, offset) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST} AND b.published_at > ?
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED} AND b.published_at > ?
       AND b.id IN (SELECT blog_id FROM blog_tags WHERE LOWER(tag) = LOWER(?))
     ORDER BY b.published_at DESC
     LIMIT ? OFFSET ?
@@ -253,7 +259,7 @@ async function queryRecent(db, limit, offset = 0) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}
     ORDER BY
       ROW_NUMBER() OVER (PARTITION BY b.author_id ORDER BY b.published_at DESC, b.id DESC),
       b.published_at DESC
