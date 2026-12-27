@@ -239,3 +239,14 @@ test("Unterminated math delimiters remain text instead of equation blocks", () =
         );
     }
 });
+
+test("table cells preserve literal backslashes before pipes and adjacent columns", () => {
+    for (let n = 0; n <= 4; n++) {
+        const blocks = parseMarkdownToBlocks("| A | B |\n| --- | --- |\n| x | y |");
+        const cells = blocks[0].content.rows[1].cells;
+        const value = "a" + "\\".repeat(n) + "|b";
+        cells[0][0].text = value + "\n" + value;
+        cells[1][0] = { type: "text", text: value, styles: { code: true } };
+        assert.deepEqual(parseMarkdownToBlocks(blocksToMarkdown(blocks)), blocks);
+    }
+});
