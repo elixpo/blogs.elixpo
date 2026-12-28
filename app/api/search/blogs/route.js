@@ -25,12 +25,23 @@ export async function GET(request) {
     return NextResponse.json({ blogs: [], unknown: parsed.unknown });
   }
 
+  const publicStatuses = new Set(['published', 'unlisted']);
+  const requestedStatuses = (parsed.statuses.length ? parsed.statuses : status.split(','))
+    .map(s => s.trim().toLowerCase())
+    .filter(s => publicStatuses.has(s));
+  if (requestedStatuses.length === 0) {
+    return NextResponse.json({ blogs: [], unknown: parsed.unknown });
+  }
+
   try {
     const { getDB } = await import('../../../../lib/cloudflare');
     const db = getDB();
 
-    const defaultStatus = status.split(',').map(s => s.trim()).filter(Boolean);
-    const { where, binds, orderBy } = buildBlogSearch(parsed, { defaultStatus });
+    const defaultStatus = [...new Set(requestedStatuses)];
+    const { where, binds, orderBy } = buildBlogSearch(
+      { ...parsed, statuses: defaultStatus },
+      { defaultStatus },
+    );
     const visibilityWhere = publicBlogVisibilityWhere();
 
     const base = await db.prepare(`
