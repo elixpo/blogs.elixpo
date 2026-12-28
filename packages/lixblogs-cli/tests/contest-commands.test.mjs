@@ -26,10 +26,27 @@ test('contest creation forwards eligibility controls', async () => {
 });
 
 test('contest create and edit reject invalid entry limits before calling the API', () => {
-  for (const limit of ['', 'abc', '1.5', '0', '6']) {
+  for (const limit of ['', 'abc', '1.5', '0', '6', true]) {
     assert.throws(() => contestCreate({ client: {}, options: { ...required, limit } }), /--limit.*between 1 and 5/);
     assert.throws(() => contestEdit({ client: {}, id: 'contest-1', options: { limit } }), /--limit.*between 1 and 5/);
   }
+});
+
+test('contest create defaults omitted --limit to 1 and contest edit omits it', async () => {
+  let createInput;
+  await contestCreate({
+    client: { create: async (value) => { createInput = value; return value; } },
+    options: { ...required },
+  });
+  assert.equal(createInput.perAuthorLimit, 1);
+
+  let editInput;
+  await contestEdit({
+    client: { update: async (_id, value) => { editInput = value; return value; } },
+    id: 'contest-1',
+    options: { title: 'Updated' },
+  });
+  assert.equal(Object.hasOwn(editInput, 'perAuthorLimit'), false);
 });
 
 test('contest creation rejects fractional account months', () => {

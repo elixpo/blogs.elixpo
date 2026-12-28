@@ -2,6 +2,7 @@ function requireId(id) { if (!id) throw new Error('A contest ID or slug is requi
 
 function parseEntryLimit(value) {
   if (value === undefined) return undefined;
+  if (typeof value === 'boolean') throw new Error('--limit must be a whole number between 1 and 5.');
   const limit = Number(value);
   if (!Number.isInteger(limit) || limit < 1 || limit > 5) throw new Error('--limit must be a whole number between 1 and 5.');
   return limit;
