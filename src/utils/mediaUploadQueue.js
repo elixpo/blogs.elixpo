@@ -174,6 +174,11 @@ async function runUpload(id) {
         });
         const responseText = await response.text();
         try { data = responseText ? JSON.parse(responseText) : {}; } catch { data = {}; }
+        if (response.status === 202) {
+          data = await waitForSettledUpload(job);
+          if (data) break;
+          throw new Error('Upload still processing. Please retry.');
+        }
         if (response.ok) break;
         const isHtml = /^\s*<!doctype|^\s*<html/i.test(responseText);
         const detail = isHtml ? '' : responseText.slice(0, 300).trim();
