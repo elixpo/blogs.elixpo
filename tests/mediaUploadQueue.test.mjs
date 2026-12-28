@@ -224,31 +224,35 @@ test("a 503 is retried and success on the third try resolves", async () => {
     }
 });
 
-test("three 503s in a row reject", async () => {
-    const warn = mock.method(console, "warn", () => {});
-    const { calls } = installFetch(async () =>
-        jsonResponse(503, { error: "Temporary" }),
-    );
-    const bus = listen();
-    try {
-        const { enqueueMediaUpload } = await loadQueue();
-        await assert.rejects(
-            () => enqueueMediaUpload(blob(), { id: "retry-503-fail" }),
-            (error) => error.message === "Temporary",
+for (const status of [502, 503, 504]) {
+    test(`three ${status}s reject without a final backoff`, async (t) => {
+        t.mock.method(console, "warn", () => {});
+        const { calls } = installFetch(async (_, index) =>
+            jsonResponse(status, { error: `Temporary ${index + 1}` }),
         );
-        assert.equal(
-            calls.filter((c) => c.url === "/api/media/upload").length,
-            3,
+        const bus = listen();
+        t.after(() => bus.stop());
+        const { enqueueMediaUpload } = await loadQueue();
+        const timer = t.mock.method(globalThis, "setTimeout");
+
+        await assert.rejects(
+            () => enqueueMediaUpload(blob(), { id: `retry-${status}-fail` }),
+            { message: "Temporary 3" },
+        );
+        assert.deepEqual(
+            calls.map(({ url, init }) => [url, init.method]),
+            Array(3).fill(["/api/media/upload", "POST"]),
+        );
+        assert.deepEqual(
+            timer.mock.calls.map((call) => call.arguments[1]),
+            [500, 1000],
         );
         assert.deepEqual(
             bus.events.map((e) => e.status),
             ["uploading", "error"],
         );
-    } finally {
-        bus.stop();
-        warn.mock.restore();
-    }
-});
+    });
+}
 
 test("TypeError switches to polling and resolves with polled url", async () => {
     const warn = mock.method(console, "warn", () => {});
