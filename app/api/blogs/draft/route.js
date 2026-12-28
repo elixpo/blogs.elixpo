@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '../../../../lib/auth';
 import { requestTooLarge, byteLength, MAX_BLOG_CONTENT_BYTES } from '../../../../lib/limits';
 import { contentDiscoveryMetadata } from '../../../../lib/recommendations';
+import { normalizeTags, validCoverUrl, generateSlug } from '../../../../lib/blogSlug';
 
 // Never let any editor-data response be cached — a signed-out 401 (or one
 // user's data) must not be replayed to another state/user from cache.
@@ -300,26 +301,4 @@ export async function POST(request) {
     console.error('Draft save error:', e);
     return NextResponse.json({ error: 'Failed to save draft' }, { status: 500 });
   }
-}
-
-function normalizeTags(tags) {
-  return [...new Set(tags
-    .filter((tag) => typeof tag === 'string')
-    .map((tag) => tag.trim().toLowerCase())
-    .filter(Boolean))].slice(0, 5);
-}
-
-function validCoverUrl(url) {
-  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
-}
-
-function generateSlug(title) {
-  if (!title) return '';
-  return title
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 80)
-    .replace(/^-|-$/g, '');
 }
