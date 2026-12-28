@@ -1,7 +1,7 @@
 import { normalizeCommand } from './contract.js';
 
 const GLOBAL_FLAGS = `  --profile <name>            local account alias (defaults to the signed-in username)
-  --env <environment>         override environment (development|staging|production)
+  --env <environment>         override environment (development|staging|production; test is internal)
   --auth-provider <provider>  elixpo, or mock in development/test only
   --accounts-url <url>        override the Accounts discovery origin
   --api-url <url>             LixBlogs API origin (default: https://blogs.elixpo.com)
