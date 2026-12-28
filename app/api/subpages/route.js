@@ -3,6 +3,14 @@ import { NextResponse } from 'next/server';
 import { getSession } from '../../../lib/auth';
 import { requestTooLarge, byteLength, MAX_SUBPAGE_CONTENT_BYTES, MAX_SUBPAGES_PER_BLOG, MAX_CANVAS_PER_BLOG } from '../../../lib/limits';
 
+const MILLIS_TIMESTAMP_THRESHOLD = 100_000_000_000;
+
+function toEpochSeconds(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  return n >= MILLIS_TIMESTAMP_THRESHOLD ? Math.floor(n / 1000) : n;
+}
+
 // POST — create a new subpage
 export async function POST(request) {
   const session = await getSession();
@@ -60,7 +68,7 @@ export async function POST(request) {
     }
 
     const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-    const now = Date.now();
+    const now = Math.floor(Date.now() / 1000);
     const initialContent = subpageKind === 'canvas' ? '' : '[]';
     const metaStr = metadata ? JSON.stringify(metadata) : null;
 
@@ -113,6 +121,8 @@ export async function GET(request) {
       if (subpage.metadata) {
         try { subpage.metadata = JSON.parse(subpage.metadata); } catch {}
       }
+      subpage.created_at = toEpochSeconds(subpage.created_at);
+      subpage.updated_at = toEpochSeconds(subpage.updated_at);
       return NextResponse.json(subpage);
     }
 
@@ -143,7 +153,13 @@ export async function GET(request) {
       'SELECT id, blog_id, title, kind, created_at, updated_at FROM subpages WHERE blog_id = ? ORDER BY created_at ASC'
     ).bind(canonicalBlogId).all();
 
-    return NextResponse.json({ subpages: results || [] });
+    return NextResponse.json({
+      subpages: (results || []).map((row) => ({
+        ...row,
+        created_at: toEpochSeconds(row.created_at),
+        updated_at: toEpochSeconds(row.updated_at),
+      })),
+    });
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
@@ -175,7 +191,7 @@ export async function PUT(request) {
     const blog = await db.prepare('SELECT author_id FROM blogs WHERE id = ?').bind(subpage.blog_id).first();
     if (!blog || blog.author_id !== session.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-    const now = Date.now();
+    const now = Math.floor(Date.now() / 1000);
     const updates = [];
     const values = [];
 
