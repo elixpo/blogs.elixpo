@@ -1,5 +1,13 @@
 function requireId(id) { if (!id) throw new Error('A contest ID or slug is required.'); }
 
+function parseEntryLimit(value) {
+  if (value === undefined) return undefined;
+  if (typeof value === 'boolean') throw new Error('--limit must be a whole number between 1 and 5.');
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 5) throw new Error('--limit must be a whole number between 1 and 5.');
+  return limit;
+}
+
 function eligibility(options, includeDefaults = false) {
   if (options['require-bio'] && options['no-require-bio']) throw new Error('Use only one of --require-bio or --no-require-bio.');
   if (options['eligible-user']?.length && options['clear-eligible-users']) throw new Error('Use either --eligible-user or --clear-eligible-users.');
@@ -18,7 +26,6 @@ export const contestList = ({ client, options }) => client.list({ status: option
 export function contestGet({ client, id }) { requireId(id); return client.get(id); }
 export function contestCreate({ client, options }) {
   if (!options.title || !options['starts-at'] || !options['submissions-close-at'] || !options['judging-closes-at']) throw new Error('--title, --starts-at, --submissions-close-at, and --judging-closes-at are required.');
-  if (options.limit && (Number(options.limit) < 1 || Number(options.limit) > 5)) throw new Error('--limit must be between 1 and 5.');
   return client.create({
     title: options.title, slug: options.slug, description: options.description,
     problemStatement: options.problem, rules: options.rules, theme: options.theme,
@@ -26,20 +33,19 @@ export function contestCreate({ client, options }) {
     startsAt: options['starts-at'], submissionsCloseAt: options['submissions-close-at'],
     judgingClosesAt: options['judging-closes-at'], resultsAt: options['results-at'],
     requiredTopics: options.tag || [], tags: options['contest-tag'] || [], allowedTargets: options['allowed-target'] || ['personal'],
-    perAuthorLimit: options.limit ? Number(options.limit) : 1,
+    perAuthorLimit: parseEntryLimit(options.limit) ?? 1,
     eligibility: eligibility(options, true),
   });
 }
 export function contestEdit({ client, id, options }) {
   requireId(id);
-  if (options.limit && (Number(options.limit) < 1 || Number(options.limit) > 5)) throw new Error('--limit must be between 1 and 5.');
   return client.update(id, Object.fromEntries(Object.entries({
     title: options.title, slug: options.slug, description: options.description, problemStatement: options.problem,
     rules: options.rules, theme: options.theme, templateContent: options.template,
     coverUrl: options.cover, startsAt: options['starts-at'],
     submissionsCloseAt: options['submissions-close-at'], judgingClosesAt: options['judging-closes-at'],
     resultsAt: options['results-at'], requiredTopics: options.tag, tags: options['contest-tag'],
-    allowedTargets: options['allowed-target'], perAuthorLimit: options.limit ? Number(options.limit) : undefined,
+    allowedTargets: options['allowed-target'], perAuthorLimit: parseEntryLimit(options.limit),
     eligibility: eligibility(options),
   }).filter(([, value]) => value !== undefined)));
 }
