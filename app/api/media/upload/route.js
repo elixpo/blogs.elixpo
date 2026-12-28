@@ -74,6 +74,8 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  let claim;
+
   try {
     const session = await uploadIdentity(request);
     if (!session?.userId) {
@@ -343,6 +345,30 @@ export async function POST(request) {
       console.log(`[media/upload] stripped ${rawBuffer.byteLength - arrayBuffer.byteLength} bytes of image metadata`);
     }
 
+    // The initial replay check can race another request. Check completion
+    // again in the same write that elects the uploader. IDs are globally
+    // unique in media_uploads, but only the owner may read a result.
+    if (db && !isProfileImage && uploadId) {
+      const token = crypto.randomUUID();
+      try {
+        await db.prepare(`
+          DELETE FROM media_upload_claims WHERE expires_at <= unixepoch()
+        `).run();
+        const acquired = await db.prepare(`
+          INSERT INTO media_upload_claims (upload_id, token, expires_at)
+          SELECT ?, ?, unixepoch() + 300
+          WHERE NOT EXISTS (SELECT 1 FROM media_uploads WHERE id = ?)
+          ON CONFLICT(upload_id) DO NOTHING
+          RETURNING token
+        `).bind(uploadId, token, uploadId).first();
+        if (!acquired) return NextResponse.json({ status: 'processing' }, { status: 202 });
+        claim = { db, uploadId, token };
+      } catch (error) {
+        console.warn('[media/upload] Reservation failed:', error.message);
+        return NextResponse.json({ error: 'Upload reservation unavailable' }, { status: 503 });
+      }
+    }
+
     let result;
     try {
       result = await uploadToCloudinary(arrayBuffer, {
@@ -419,11 +445,15 @@ export async function POST(request) {
            FROM media_uploads WHERE cloudinary_public_id = ?`
         ).bind(result.public_id).first();
 
-        await db.prepare(`
+        // An expired worker must never overwrite its successor's result.
+        const tracked = await db.prepare(`
           INSERT INTO media_uploads
             (id, user_id, blog_id, cloudinary_public_id, size_bytes, media_type, created_at,
              storage_provider, storage_cloud_name, secure_url)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE ? IS NULL OR EXISTS (
+            SELECT 1 FROM media_upload_claims WHERE upload_id = ? AND token = ?
+          )
           ON CONFLICT(cloudinary_public_id) DO UPDATE SET
             id = excluded.id,
             user_id = excluded.user_id,
@@ -437,7 +467,11 @@ export async function POST(request) {
         `).bind(
           mediaId, session.userId, trackedBlogId, result.public_id, fileBytes, mediaType, now,
           storageTarget.provider, storageTarget.cloudName, result.secure_url,
+          claim?.token ?? null, mediaId, claim?.token ?? null,
         ).run();
+        if (claim && !tracked.meta.changes) {
+          return NextResponse.json({ status: 'processing' }, { status: 202 });
+        }
 
         // Replacing a deterministic cover after switching storage providers must
         // not leave an untracked copy consuming the previous account's quota.
@@ -475,7 +509,10 @@ export async function POST(request) {
           storageCloudName: storageTarget.cloudName,
         });
       } catch (e) {
-        console.warn('[media/upload] DB tracking failed, returning URL anyway:', e.message);
+        console.warn('[media/upload] DB tracking failed:', e.message);
+        if (claim) {
+          return NextResponse.json({ error: 'Upload tracking unavailable' }, { status: 503 });
+        }
       }
     }
 
@@ -487,6 +524,15 @@ export async function POST(request) {
   } catch (e) {
     console.error('[media/upload] Unhandled error:', e);
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 });
+  } finally {
+    if (claim) {
+      try {
+        await claim.db.prepare('DELETE FROM media_upload_claims WHERE upload_id = ? AND token = ?')
+          .bind(claim.uploadId, claim.token).run();
+      } catch (error) {
+        console.warn('[media/upload] Claim cleanup deferred to expiry:', error.message);
+      }
+    }
   }
 }
 

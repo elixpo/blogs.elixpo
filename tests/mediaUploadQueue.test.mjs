@@ -418,3 +418,18 @@ test("an HTML error page does not end up in the error message", async () => {
         warn.mock.restore();
     }
 });
+
+test("a processing POST polls the owner result without uploading again", async () => {
+    const { calls } = installFetch(async ({ url }) =>
+        url === "/api/media/upload"
+            ? jsonResponse(202, { status: "processing" })
+            : jsonResponse(200, { url: "https://cdn.example/ready.webp" }),
+    );
+    const { enqueueMediaUpload } = await loadQueue();
+    const result = await enqueueMediaUpload(blob(), { id: "pending" });
+    assert.equal(result.url, "https://cdn.example/ready.webp");
+    assert.deepEqual(calls.map((call) => call.url), [
+        "/api/media/upload",
+        "/api/media/upload?uploadId=pending",
+    ]);
+});

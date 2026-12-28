@@ -306,7 +306,7 @@ export async function GET(request) {
                 const orgHit = await db
                     .prepare(`
           SELECT 1 FROM blogs WHERE LOWER(slug) = ? AND published_as = ?
-            AND status IN ('published', 'unlisted') AND secret = 0
+            AND status IN ('published', 'unlisted') AND secret = 0 AND deleted_at IS NULL
           UNION ALL
           SELECT 1 FROM collections WHERE org_id = ? AND LOWER(slug) = ?
           LIMIT 1
@@ -467,7 +467,7 @@ export async function GET(request) {
                     .prepare(`
           SELECT bt.tag, COUNT(*) as count
           FROM blog_tags bt JOIN blogs b ON b.id = bt.blog_id
-          WHERE b.author_id = ? AND b.status = 'published' AND b.secret = 0
+          WHERE b.author_id = ? AND b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL
           GROUP BY bt.tag ORDER BY count DESC LIMIT 20
         `)
                     .bind(ownerId)
@@ -641,7 +641,7 @@ export async function GET(request) {
               (SELECT COUNT(*) FROM likes WHERE blog_id = b.id) as like_count,
               (SELECT COUNT(*) FROM comments WHERE blog_id = b.id) as comment_count
             FROM blogs b JOIN users u ON u.id = b.author_id
-            WHERE b.collection_id = ? AND b.status = 'published'
+            WHERE b.collection_id = ? AND b.status = 'published' AND b.deleted_at IS NULL
             ORDER BY b.published_at DESC LIMIT 50
           `)
                         .bind(col.id)
@@ -743,7 +743,7 @@ export async function GET(request) {
             b.page_emoji, b.read_time_minutes, b.published_at, b.published_as,
             c.slug AS collection_slug
           FROM blogs b LEFT JOIN collections c ON c.id = b.collection_id
-          WHERE b.published_as = ? AND b.status = 'published'
+          WHERE b.published_as = ? AND b.status = 'published' AND b.deleted_at IS NULL
           ORDER BY published_at DESC LIMIT 20
         `)
                     .bind(`org:${ownerId}`)
