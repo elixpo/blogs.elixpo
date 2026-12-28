@@ -25,8 +25,14 @@ test('contest creation forwards eligibility controls', async () => {
   assert.deepEqual(input.tags, ['community']);
 });
 
-test('contest entry limits and account months reject invalid values', () => {
-  assert.throws(() => contestCreate({ client: {}, options: { ...required, limit: '6' } }), /between 1 and 5/);
+test('contest create and edit reject invalid entry limits before calling the API', () => {
+  for (const limit of ['', 'abc', '1.5', '0', '6']) {
+    assert.throws(() => contestCreate({ client: {}, options: { ...required, limit } }), /--limit.*between 1 and 5/);
+    assert.throws(() => contestEdit({ client: {}, id: 'contest-1', options: { limit } }), /--limit.*between 1 and 5/);
+  }
+});
+
+test('contest creation rejects fractional account months', () => {
   assert.throws(() => contestCreate({ client: {}, options: { ...required, 'minimum-account-age-months': '1.5' } }), /whole number/);
 });
 
