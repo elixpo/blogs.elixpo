@@ -67,6 +67,7 @@ export async function PUT(request) {
         SELECT b.id
         FROM blogs b
         WHERE b.status = 'published'
+          AND b.deleted_at IS NULL
           AND b.secret = 0
           AND b.id IN (${placeholders})
           AND (b.author_id = ? OR b.id IN (
