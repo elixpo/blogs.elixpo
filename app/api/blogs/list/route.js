@@ -44,7 +44,7 @@ export async function GET(request) {
           u.username as author_username, u.display_name as author_name, u.avatar_url as author_avatar,
           r.created_at as reshared_at, ${COUNTS}
         FROM reposts r
-        JOIN blogs b ON b.id = r.blog_id AND b.status = 'published'
+        JOIN blogs b ON b.id = r.blog_id AND b.status = 'published' AND b.deleted_at IS NULL
         JOIN users u ON u.id = b.author_id
         WHERE r.user_id = ?
         ORDER BY r.created_at DESC LIMIT 50

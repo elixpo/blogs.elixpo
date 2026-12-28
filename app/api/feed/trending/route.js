@@ -18,7 +18,9 @@ export async function GET(request) {
         SELECT b.id, b.slug, b.secret, b.title, b.subtitle, b.page_emoji,
           b.author_id, b.published_as, b.published_at, b.read_time_minutes, b.like_count
         FROM blogs b
-        WHERE b.status = 'published' AND b.published_at > ?
+        LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+        WHERE b.status = 'published' AND b.deleted_at IS NULL AND b.published_at > ?
+          AND (o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')
         ORDER BY b.like_count DESC, b.published_at DESC
         LIMIT ?
       `).bind(cutoff, limit).all();
