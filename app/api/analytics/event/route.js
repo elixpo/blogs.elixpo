@@ -18,7 +18,7 @@ export async function POST(request) {
     const session = await getSession().catch(() => null);
     const { getDB } = await import('../../../../lib/cloudflare');
     const db = getDB();
-    const blog = await db.prepare("SELECT 1 FROM blogs WHERE id = ? AND status = 'published'").bind(blogId).first();
+    const blog = await db.prepare("SELECT 1 FROM blogs WHERE id = ? AND status = 'published' AND deleted_at IS NULL").bind(blogId).first();
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';

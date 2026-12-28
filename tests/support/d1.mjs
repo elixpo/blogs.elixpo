@@ -4,6 +4,8 @@
 
 export function sqliteD1(sqlite) {
   const statement = (sql, params) => ({
+    sql,
+    params,
     async all() {
       return { results: sqlite.prepare(sql).all(...params), success: true, meta: {} };
     },
@@ -23,6 +25,13 @@ export function sqliteD1(sqlite) {
         return prepared;
       };
       return bound([]);
+    },
+    async batch(statements) {
+      const results = [];
+      for (const item of statements) {
+        results.push(await statement(item.sql, item.params).run());
+      }
+      return results;
     },
   };
 }

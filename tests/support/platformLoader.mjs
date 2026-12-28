@@ -32,7 +32,7 @@ export async function headers() {
     ?? { 'x-forwarded-proto': 'https', host: 'blogs.elixpo.com' });
 }
 export async function cookies() {
-  return { get() { return undefined; }, set() {}, delete() {} };
+  return { get(name) { return globalThis[Symbol.for('lixblogs.test.cookies')]?.get?.(name); }, set() {}, delete() {} };
 }
 `,
   'stub:next-navigation': `

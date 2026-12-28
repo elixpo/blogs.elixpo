@@ -135,7 +135,7 @@ export async function GET(request) {
         LEFT JOIN comment_totals c ON c.blog_id = b.id
         LEFT JOIN bookmark_totals bm ON bm.blog_id = b.id
         LEFT JOIN event_totals e ON e.blog_id = b.id
-        WHERE b.status = 'published'
+        WHERE b.status = 'published' AND b.deleted_at IS NULL
         ORDER BY views DESC LIMIT 100
       `).bind(...values, range.from, range.to, range.from, range.to, range.from, range.to, range.from, range.to, range.from, range.to, range.from, range.to, range.from, range.to).all(),
       db.prepare(`SELECT COALESCE(ae.referrer_source, 'Direct') label, COUNT(*) value FROM analytics_events ae JOIN blogs b ON b.id = ae.blog_id WHERE ${scope.predicate} AND ae.event_type = 'view' AND ae.occurred_at >= ? AND ae.occurred_at < ? GROUP BY label ORDER BY value DESC`).bind(...values, range.from, range.to).all(),
