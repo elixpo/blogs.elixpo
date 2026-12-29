@@ -8,7 +8,7 @@ preview_urls = false
 AUTOMATION_APP_URL = "https://lixblogs.pages.dev"
 
 [triggers]
-crons = ["7 * * * *", "0 9 * * SUN"]
+crons = ["*/5 * * * *", "7 * * * *", "0 9 * * SUN"]
 
 [observability]
 enabled = true

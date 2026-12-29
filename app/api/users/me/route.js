@@ -166,7 +166,7 @@ export async function DELETE() {
 
     // Unpublish all blogs
     await db.prepare(
-      "UPDATE blogs SET status = 'archived', updated_at = ? WHERE author_id = ?"
+      "UPDATE blogs SET status = 'archived', scheduled_at = NULL, updated_at = ? WHERE author_id = ?"
     ).bind(now, session.userId).run();
 
     try {

@@ -20,7 +20,7 @@ export async function POST(request) {
   }
 
   const body = await request.json();
-  const { slugid, title, subtitle, tags, publishAs, editorContent: rawEditorContent, pageEmoji, coverUrl, coverPos, coverZoom, status, lastKnownUpdatedAt, slug: requestedSlug, collectionId, secret, member_only, license: requestedLicense, language, region, canonicalUrl } = body;
+  const { slugid, title, subtitle, tags, publishAs, editorContent: rawEditorContent, pageEmoji, coverUrl, coverPos, coverZoom, status, lastKnownUpdatedAt, slug: requestedSlug, collectionId, secret, member_only, license: requestedLicense, language, region, canonicalUrl, scheduledAt } = body;
   // The editor sends its loaded content as a JSON string until the text is
   // edited. A cover- or icon-only update then counted 0 words and was rejected
   // as too short, and its excerpt came out empty. Accept both shapes.
@@ -41,7 +41,7 @@ export async function POST(request) {
 
   // status: 'published' (feed), 'unlisted' (beta/public but no feed), 'draft'
   const targetStatus = status || 'published';
-  if (!['published', 'unlisted', 'draft'].includes(targetStatus)) {
+  if (!['published', 'unlisted', 'draft', 'scheduled'].includes(targetStatus)) {
     return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
   }
 
@@ -75,6 +75,15 @@ export async function POST(request) {
     const { checkPublishSafety } = await import('../../../../lib/blog-version');
     const db = getDB();
     const now = Math.floor(Date.now() / 1000);
+    let finalScheduledAt = null;
+    if (targetStatus === 'scheduled') {
+      const { parseScheduledAt } = await import('../../../../lib/scheduledPosts');
+      const parsedSchedule = parseScheduledAt(scheduledAt, now);
+      if (!parsedSchedule.ok) {
+        return NextResponse.json({ error: parsedSchedule.error }, { status: 400 });
+      }
+      finalScheduledAt = parsedSchedule.scheduledAt;
+    }
     const readTime = readTimeFromWords(countBlockWords(editorContent));
     const compressedContent = editorContent ? compressBlogContent(editorContent) : '';
     const { excerptFromBlocks } = await import('../../../../lib/excerpt');
@@ -107,7 +116,7 @@ export async function POST(request) {
     // promise we cannot keep. Enforced here, not in the UI, because the UI is only a hint.
     const requestedSecret = (secret === true || secret === 1) ? 1 : 0;
     const finalSecret = existing
-      ? (existing.status === 'draft' ? requestedSecret : (existing.secret ? 1 : 0))
+      ? (existing.status === 'draft' || existing.status === 'scheduled' ? requestedSecret : (existing.secret ? 1 : 0))
       : requestedSecret;
 
     const tierOwnerId = existing?.author_id || session.userId;
@@ -215,23 +224,23 @@ export async function POST(request) {
 
     // Moderation never blocks publishing: the post is queued and the
     // content-moderation workflow scores it right after (see lib/moderationQueue.js).
-    const moderation = targetStatus === 'draft'
+    const moderation = targetStatus === 'draft' || targetStatus === 'scheduled'
       ? null
       : { score: null, status: 'Pending', reason: null, evaluatedAt: null };
 
     if (existing) {
       const publishedAt = (targetStatus === 'published' || targetStatus === 'unlisted')
-        ? (existing.status === 'draft' ? now : null)
+        ? (existing.status === 'draft' || existing.status === 'scheduled' ? now : null)
         : null;
 
       let query = `
         UPDATE blogs SET title = ?, subtitle = ?, slug = ?, content = ?, excerpt = ?, published_as = ?,
-          collection_id = ?, status = ?, page_emoji = ?, cover_image_r2_key = ?, cover_pos_x = ?, cover_pos_y = ?, cover_zoom = ?,
+          collection_id = ?, status = ?, scheduled_at = ?, page_emoji = ?, cover_image_r2_key = ?, cover_pos_x = ?, cover_pos_y = ?, cover_zoom = ?,
           read_time_minutes = ?, secret = ?, member_only = ?, license = ?, language = ?, region = ?, canonical_url = ?,
           moderation_score = ?, moderation_status = ?, moderation_reason = ?, moderation_evaluated_at = ?, updated_at = ?
       `;
       const params = [title, subtitle || '', slug, compressedContent, excerpt, effectivePublishAs,
-        finalCollectionId, storedStatus, pageEmoji || '', storedCover, posX, posY, zoom, readTime, finalSecret, finalMemberOnly, finalLicense,
+        finalCollectionId, storedStatus, storedStatus === 'scheduled' ? finalScheduledAt : null, pageEmoji || '', storedCover, posX, posY, zoom, readTime, finalSecret, finalMemberOnly, finalLicense,
         discovery.language, discovery.region, finalCanonicalUrl, moderation?.score ?? null, moderation?.status ?? null,
         moderation?.reason ?? null, moderation?.evaluatedAt ?? null, now];
 
@@ -257,16 +266,16 @@ export async function POST(request) {
     } else {
       // Create and publish in one step
       const statements = [db.prepare(`
-        INSERT INTO blogs (id, slug, title, subtitle, content, excerpt, author_id, published_as, collection_id, status,
+        INSERT INTO blogs (id, slug, title, subtitle, content, excerpt, author_id, published_as, collection_id, status, scheduled_at,
           page_emoji, cover_image_r2_key, cover_pos_x, cover_pos_y, cover_zoom, read_time_minutes, secret, member_only, license, language, region, canonical_url,
           moderation_score, moderation_status, moderation_reason, moderation_evaluated_at, created_at, updated_at, published_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         slugid, slug, title, subtitle || '', compressedContent, excerpt,
-        session.userId, effectivePublishAs, finalCollectionId, targetStatus,
+        session.userId, effectivePublishAs, finalCollectionId, storedStatus, storedStatus === 'scheduled' ? finalScheduledAt : null,
         pageEmoji || '', storedCover, posX, posY, zoom, readTime, finalSecret, finalMemberOnly, finalLicense, discovery.language, discovery.region, finalCanonicalUrl,
         moderation?.score ?? null, moderation?.status ?? null, moderation?.reason ?? null, moderation?.evaluatedAt ?? null, now, now,
-        (targetStatus === 'published' || targetStatus === 'unlisted') ? now : null
+        (storedStatus === 'published' || storedStatus === 'unlisted') ? now : null
       )];
       if (normalizedTags) {
         statements.push(db.prepare('DELETE FROM blog_tags WHERE blog_id = ?').bind(slugid));
@@ -287,7 +296,7 @@ export async function POST(request) {
     `).bind(slugid, session.userId, `lixblogs/${slugid}/%`).run();
 
     // Record a version snapshot for every publish/update (#11 E).
-    if (compressedContent && targetStatus !== 'draft') {
+    if (compressedContent && targetStatus !== 'draft' && targetStatus !== 'scheduled') {
       try { const { snapshotVersion } = await import('../../../../lib/blogVersions'); await snapshotVersion(db, slugid, compressedContent, { label: 'published', userId: session.userId }); } catch {}
     }
     if (targetStatus === 'published' || targetStatus === 'unlisted') {
@@ -354,6 +363,7 @@ export async function POST(request) {
       slugid,
       slug,
       status: storedStatus,
+      scheduledAt: storedStatus === 'scheduled' ? finalScheduledAt : null,
       moderation: moderation ? { status: moderation.status } : null,
       updatedAt: now,
       url,

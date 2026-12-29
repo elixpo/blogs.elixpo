@@ -66,7 +66,7 @@ export async function POST(request, { params }) {
     }
     const now = Math.floor(Date.now() / 1000);
     await db.prepare(`
-      UPDATE blogs SET status = ?, published_at = COALESCE(published_at, ?),
+      UPDATE blogs SET status = ?, published_at = COALESCE(published_at, ?), scheduled_at = NULL,
         read_time_minutes = ?, updated_at = ? WHERE id = ?
     `).bind(targetStatus, now, readTimeFromWords(countBlockWords(content)), now, id).run();
     const updated = await db.prepare('SELECT * FROM blogs WHERE id = ?').bind(id).first();
