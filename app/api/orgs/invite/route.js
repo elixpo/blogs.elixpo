@@ -496,8 +496,9 @@ export async function GET(request) {
     `).bind(orgId).all();
 
     return NextResponse.json({ invites: invites?.results || [] });
-  } catch {
-    return NextResponse.json({ invites: [] });
+  } catch (e) {
+    console.error('List invites error:', e);
+    return NextResponse.json({ error: 'Invites could not be listed.' }, { status: 503 });
   }
 }
 
