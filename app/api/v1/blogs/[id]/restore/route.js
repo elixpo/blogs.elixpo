@@ -11,8 +11,6 @@ import { invalidateBlogLifecycleCaches } from '../../../../../../lib/api/v1/blog
 import { getBlogCanonicalPath } from '../../../../../../lib/blogUrl';
 import { notifySearchDiscovery } from '../../../../../../lib/searchDiscovery';
 
-// `under_review` is restorable so trashing a moderation-held post does not
-// erase the hold and hand it back as a publishable draft.
 const RESTORABLE = new Set(['draft', 'scheduled', 'published', 'unlisted', 'under_review']);
 
 export async function POST(request, { params }) {
