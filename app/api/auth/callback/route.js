@@ -196,6 +196,7 @@ export async function GET(request) {
   let session;
   try {
     session = await signSession({
+      purpose: 'session',
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token,
       // The access token lapses within the hour; the sign-in itself lasts 30 days.
