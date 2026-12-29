@@ -112,6 +112,35 @@ curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/versions \
   --data '{"versionId":"VERSION_ID"}'
 ```
 
+## Draft preview links
+
+`GET /api/v1/blogs/{id}/preview-links` (scope: `lixblogs:blog:read`) lists guest preview links for a non-trashed story you can edit (primary author, accepted editor/admin co-author, or org `admin`/`maintain`/`write` member). Each item contains `id`, `tokenPrefix`, `status` (`active`, `expired`, or `revoked`), `expiresAt`, `revokedAt`, `viewCount`, `lastViewedAt`, and `createdAt`. Token hashes and full tokens are never returned for existing links.
+
+```bash
+curl --fail-with-body "https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/preview-links" \
+  -H "Authorization: Bearer $LIXBLOGS_TOKEN"
+```
+
+`POST /api/v1/blogs/{id}/preview-links` (scope: `lixblogs:blog:write`) creates a preview link. It requires `If-Match` (the story's latest ETag or `"*"`) and accepts an optional `expiresInHours` integer from `1` to `720` (default `72`). At most `25` active links can exist per story (`409` when exceeded). The response `201` includes the raw `token`, relative `path` (`/preview/{token}`), and absolute `url` **only this once** — only a SHA-256 hash is stored. Anyone with that URL can view the saved draft read-only without an account until it expires or is revoked; secret stories stay anonymous and `noindex` metadata prevents indexing.
+
+```bash
+curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/preview-links \
+  -X POST \
+  -H "Authorization: Bearer $LIXBLOGS_TOKEN" \
+  -H 'If-Match: "LATEST_ETAG"' \
+  -H "Content-Type: application/json" \
+  --data '{"expiresInHours":72}'
+```
+
+`DELETE /api/v1/blogs/{id}/preview-links/{linkId}` (scope: `lixblogs:blog:write`) revokes a preview link belonging to that story. It requires `If-Match` and is idempotent for already-revoked links (`404` if the link ID belongs to another story or does not exist).
+
+```bash
+curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/preview-links/LINK_ID \
+  -X DELETE \
+  -H "Authorization: Bearer $LIXBLOGS_TOKEN" \
+  -H 'If-Match: "LATEST_ETAG"'
+```
+
 ## Read, revise, and publish safely
 
 Blog responses include an `ETag`. Send the latest value with `If-Match` when changing content or publication state. If another editor changed the blog first, the API returns `412` with the current ETag rather than overwriting their work.
