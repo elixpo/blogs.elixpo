@@ -71,7 +71,8 @@ export async function GET(request, { params }) {
         }
 
         // Base conditions: visible public posts
-        let baseWhere = `b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL`;
+        let baseWhere = `b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL
+            AND (po.id IS NULL OR LOWER(COALESCE(po.visibility, 'public')) != 'private')`;
         let fromClause = "FROM blogs b JOIN users au ON au.id = b.author_id";
 
         if (filter === "coauthored") {

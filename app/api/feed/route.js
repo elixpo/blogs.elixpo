@@ -19,6 +19,9 @@ const EXCLUDE_SECRET = ' AND b.secret = 0';
 // Keep the test author ("selenium-cutlet") out of every feed surface.
 const EXCLUDE_TEST = " AND b.author_id NOT IN (SELECT id FROM users WHERE LOWER(username) = 'selenium-cutlet')";
 const EXCLUDE_DELETED = " AND b.deleted_at IS NULL";
+// Private-org posts stay out of public discovery, matching tag pages, search and trending.
+const PRIVATE_ORG_JOIN = " LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as";
+const EXCLUDE_PRIVATE_ORG = " AND (o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')";
 const MAX_FEED_CANDIDATES = 200;
 
 /**
@@ -57,10 +60,10 @@ export async function GET(request) {
       const anonymousLanguage = String(request.headers.get('accept-language') || 'und').split(',')[0].split('-')[0].toLowerCase();
       const anonymousRegion = String(request.headers.get('cf-ipcountry') || 'global').toUpperCase();
       const cacheKey = filterTag
-        ? `v1:feed:anon:tag:${filterTag}:p${page}`
+        ? `v2:feed:anon:tag:${filterTag}:p${page}`
         : filterType === 'featured'
-        ? `v1:feed:anon:featured:p${page}`
-        : `v3:feed:anon:recommended:${anonymousLanguage}:${anonymousRegion}:p${page}`;
+        ? `v2:feed:anon:featured:p${page}`
+        : `v4:feed:anon:recommended:${anonymousLanguage}:${anonymousRegion}:p${page}`;
 
       const cached = await kvCache(cacheKey, 180, async () => {
         const { getDB } = await import('../../../lib/cloudflare');
@@ -133,8 +136,8 @@ async function queryFollowing(db, userId, now, limit, offset) {
   const cutoff = now - 30 * 86400;
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
-    FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}${EXCLUDE_DELETED} AND b.published_at > ?
+    FROM blogs b${PRIVATE_ORG_JOIN}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?
       AND (
         b.author_id IN (SELECT following_id FROM follows WHERE follower_id = ? AND following_type = 'user')
         OR b.published_as IN (
@@ -160,9 +163,9 @@ async function queryFollowedReposts(db, userId, now, limit) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}, r.user_id AS reshared_by_id, r.created_at AS reshared_at
     FROM reposts r
-    JOIN blogs b ON b.id = r.blog_id
+    JOIN blogs b ON b.id = r.blog_id${PRIVATE_ORG_JOIN}
     WHERE r.user_id IN (SELECT following_id FROM follows WHERE follower_id = ? AND following_type = 'user')
-      AND b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}${EXCLUDE_DELETED}
+      AND b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_SECRET}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG}
       AND b.author_id != ?
       AND r.created_at > ?
     ORDER BY r.created_at DESC
@@ -177,8 +180,8 @@ async function queryInterests(db, userId, now, limit) {
   const signalCutoff = now - 30 * 86400;
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
-    FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED} AND b.published_at > ?
+    FROM blogs b${PRIVATE_ORG_JOIN}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?
       AND b.id IN (
         SELECT blog_id FROM blog_tags WHERE LOWER(tag) IN (
           SELECT LOWER(tag) FROM user_interests WHERE user_id = ?
@@ -200,8 +203,8 @@ async function queryTrending(db, now, limit, offset) {
   const cutoff = now - 14 * 86400;
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
-    FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED} AND b.published_at > ?
+    FROM blogs b${PRIVATE_ORG_JOIN}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?
     ORDER BY
       ROW_NUMBER() OVER (
         PARTITION BY b.author_id
@@ -219,8 +222,8 @@ async function queryTrending(db, now, limit, offset) {
 async function queryFeatured(db, now, limit, offset) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
-    FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}
+    FROM blogs b${PRIVATE_ORG_JOIN}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG}
       AND b.published_as = ?
     ORDER BY
       ROW_NUMBER() OVER (PARTITION BY b.author_id ORDER BY b.published_at DESC, b.id DESC),
@@ -245,8 +248,8 @@ async function queryByTag(db, tag, now, limit, offset) {
   const cutoff = now - 30 * 86400;
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
-    FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED} AND b.published_at > ?
+    FROM blogs b${PRIVATE_ORG_JOIN}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?
       AND b.id IN (SELECT blog_id FROM blog_tags WHERE LOWER(tag) = LOWER(?))
     ORDER BY b.published_at DESC
     LIMIT ? OFFSET ?
@@ -258,8 +261,8 @@ async function queryByTag(db, tag, now, limit, offset) {
 async function queryRecent(db, limit, offset = 0) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
-    FROM blogs b
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}
+    FROM blogs b${PRIVATE_ORG_JOIN}
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG}
     ORDER BY
       ROW_NUMBER() OVER (PARTITION BY b.author_id ORDER BY b.published_at DESC, b.id DESC),
       b.published_at DESC

@@ -24,7 +24,9 @@ export async function GET(request, { params }) {
       FROM likes l
       JOIN blogs b ON b.id = l.blog_id AND b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL
       JOIN users u ON u.id = b.author_id
+      LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
       WHERE l.user_id = ?
+        AND (o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')
       ORDER BY l.created_at DESC
       LIMIT ? OFFSET ?
     `).bind(user.id, limit, offset).all();
