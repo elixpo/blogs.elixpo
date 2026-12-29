@@ -172,7 +172,7 @@ curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID \
   -H 'If-Match: "LATEST_ETAG"'
 ```
 
-`POST /api/v1/blogs/{id}/publish` (scope: `lixblogs:blog:publish`) publishes or unlists a post. It requires `Idempotency-Key` and `If-Match`; the body `status` must be `published` or `unlisted`.
+`POST /api/v1/blogs/{id}/publish` (scope: `lixblogs:blog:publish`) publishes or unlists a post. It requires `Idempotency-Key` and `If-Match`; the body `status` must be `published` or `unlisted`. Publishing sets `moderation_status` to `Pending` so the content moderation queue scores the current text. A post hidden for moderation review (`status` `under_review`) returns `409` with error `moderation_hold` until a maintainer restores it.
 
 ```bash
 curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/publish \
@@ -184,7 +184,7 @@ curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/publish \
   --data '{"status":"published"}'
 ```
 
-`POST /api/v1/blogs/{id}/unpublish` (scope: `lixblogs:blog:publish`) returns a post to draft. It requires `If-Match`.
+`POST /api/v1/blogs/{id}/unpublish` (scope: `lixblogs:blog:publish`) returns a post to draft. It requires `If-Match`. A post hidden for moderation review returns `409` with error `moderation_hold`.
 
 ```bash
 curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/unpublish \
@@ -193,7 +193,7 @@ curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/unpublish \
   -H 'If-Match: "LATEST_ETAG"'
 ```
 
-`POST /api/v1/blogs/{id}/restore` (scope: `lixblogs:blog:delete`) restores a trashed, owned blog to its pre-delete status (or `draft` when that status is not restorable). It requires `If-Match`.
+`POST /api/v1/blogs/{id}/restore` (scope: `lixblogs:blog:delete`) restores a trashed, owned blog to its pre-delete status, including `under_review` (or `draft` when that status is not restorable). It requires `If-Match`.
 
 ```bash
 curl --fail-with-body https://blogs.elixpo.com/api/v1/blogs/BLOG_ID/restore \

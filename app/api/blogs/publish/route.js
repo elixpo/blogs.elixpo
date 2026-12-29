@@ -8,6 +8,7 @@ import { BLOG_LICENSES } from '../../../../lib/curatedCollections';
 import { contentDiscoveryMetadata } from '../../../../lib/recommendations';
 import { countBlockWords } from '../../../../lib/api/v1/blogInput';
 import { normalizeCanonicalUrl } from '../../../../lib/canonicalUrl';
+import { isModerationHeld, MODERATION_HOLD_STATUS } from '../../../../lib/moderationHold';
 
 export async function POST(request) {
   const session = await getSession();
@@ -100,7 +101,7 @@ export async function POST(request) {
     });
     // A post hidden for review (reader reports or the moderation workflow) stays
     // hidden however it is re-saved; only a maintainer's `dismiss` restores it.
-    const storedStatus = existing?.status === 'under_review' ? 'under_review' : targetStatus;
+    const storedStatus = isModerationHeld(existing) ? MODERATION_HOLD_STATUS : targetStatus;
     const finalCanonicalUrl = canonicalCheck ? canonicalCheck.value : (existing?.canonical_url ?? null);
     let finalLicense = requestedLicense || existing?.license;
     if (!finalLicense) {

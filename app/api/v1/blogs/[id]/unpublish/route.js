@@ -10,6 +10,7 @@ import { canEditBlog } from '../../../../../../lib/permissions';
 import { invalidateBlogLifecycleCaches } from '../../../../../../lib/api/v1/blogCache';
 import { getBlogCanonicalPath } from '../../../../../../lib/blogUrl';
 import { notifySearchDiscovery } from '../../../../../../lib/searchDiscovery';
+import { isModerationHeld, MODERATION_HOLD_MESSAGE } from '../../../../../../lib/moderationHold';
 
 export async function POST(request, { params }) {
   const context = requestContext();
@@ -21,6 +22,9 @@ export async function POST(request, { params }) {
     const blog = await db.prepare('SELECT * FROM blogs WHERE id = ? AND deleted_at IS NULL').bind(id).first();
     if (!blog || !(await canEditBlog(db, id, auth.userId)).ok) {
       return apiError(context, 'blog_not_found', 'The blog was not found.', 404, { headers: rateHeaders });
+    }
+    if (isModerationHeld(blog)) {
+      return apiError(context, 'moderation_hold', MODERATION_HOLD_MESSAGE, 409, { headers: rateHeaders });
     }
     const precondition = await checkIfMatch(request, blog);
     if (!precondition.ok) {

@@ -11,7 +11,7 @@ import { invalidateBlogLifecycleCaches } from '../../../../../../lib/api/v1/blog
 import { getBlogCanonicalPath } from '../../../../../../lib/blogUrl';
 import { notifySearchDiscovery } from '../../../../../../lib/searchDiscovery';
 
-const RESTORABLE = new Set(['draft', 'scheduled', 'published', 'unlisted']);
+const RESTORABLE = new Set(['draft', 'scheduled', 'published', 'unlisted', 'under_review']);
 
 export async function POST(request, { params }) {
   const context = requestContext();
