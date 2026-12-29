@@ -26,7 +26,7 @@ export async function GET(request) {
     const { decompressBlogContent } = await import('../../../../lib/compress');
     const db = getDB();
 
-    const COLS = 'id, slug, title, subtitle, content, cover_image_r2_key, cover_pos_x, cover_pos_y, cover_zoom, author_id, published_as, status, page_emoji, collection_id, secret, member_only, language, region, canonical_url';
+    const COLS = 'id, slug, title, subtitle, content, cover_image_r2_key, cover_pos_x, cover_pos_y, cover_zoom, author_id, published_as, status, scheduled_at, page_emoji, collection_id, secret, member_only, language, region, canonical_url';
 
     // The param may be the canonical id (new blogs) or the human slug (edit links).
     // Resolve by id first; otherwise by slug scoped to a blog THIS user can edit
@@ -180,7 +180,7 @@ export async function POST(request) {
     // frozen once it has been public. Autosave must never be able to flip it either.
     const requestedSecret = (secret === true || secret === 1) ? 1 : 0;
     const finalSecret = existing
-      ? (existing.status === 'draft' ? requestedSecret : (existing.secret ? 1 : 0))
+      ? (existing.status === 'draft' || existing.status === 'scheduled' ? requestedSecret : (existing.secret ? 1 : 0))
       : requestedSecret;
 
     // The browser may only name a publication target the caller belongs to.
@@ -227,7 +227,7 @@ export async function POST(request) {
       await db.prepare(`
         UPDATE blogs SET title = ?, subtitle = ?, content = ?, excerpt = ?, published_as = ?,
           page_emoji = ?, cover_image_r2_key = ?, cover_pos_x = ?, cover_pos_y = ?, cover_zoom = ?, secret = ?, member_only = ?, language = ?, region = ?, updated_at = ?,
-          moderation_status = CASE WHEN status != 'draft' THEN 'Pending' ELSE moderation_status END
+          moderation_status = CASE WHEN status NOT IN ('draft', 'scheduled') THEN 'Pending' ELSE moderation_status END
         WHERE id = ?
       `).bind(
         title || '', subtitle || '', compressedContent, excerpt, requestedTarget,

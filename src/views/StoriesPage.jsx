@@ -9,6 +9,7 @@ import Link from 'next/link';
 const TABS = [
   { label: 'Drafts', icon: 'document-outline' },
   { label: 'Published', icon: 'globe-outline' },
+  { label: 'Scheduled', icon: 'time-outline' },
   { label: 'Reshared', icon: 'repeat-outline' },
   { label: 'Co-authored', icon: 'people-outline' },
 ];
@@ -20,8 +21,9 @@ const SORTS = [
   { key: 'comments', label: 'Most commented' },
 ];
 
-function StoryCard({ story, onDelete, reshared }) {
+function StoryCard({ story, onDelete, onManage, managing, reshared }) {
   const isDraft = story.status === 'draft';
+  const isScheduled = story.status === 'scheduled';
   const editUrl = `/edit/${story.slug || story.slugid || story.id}`;
   const viewUrl = `/${story.author_username || 'blog'}/${story.slug}`;
   const href = reshared ? viewUrl : editUrl;
@@ -43,10 +45,20 @@ function StoryCard({ story, onDelete, reshared }) {
           {isDraft && (
             <span className="text-[11px] font-medium text-[#e8a840] bg-[#e8a84014] px-2 py-0.5 rounded-full">Draft</span>
           )}
+          {isScheduled && (
+            <span className="text-[11px] font-medium text-[#9b7bf7] bg-[#9b7bf714] px-2 py-0.5 rounded-full flex items-center gap-1">
+              <ion-icon name="time-outline" style={{ fontSize: '12px' }} /> Scheduled
+            </span>
+          )}
+          {isScheduled && story.scheduled_at && (
+            <span className="text-[12px] text-[var(--text-muted)]">
+              Publishes {new Date(story.scheduled_at * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+            </span>
+          )}
           {story.status === 'unlisted' && (
             <span className="text-[11px] font-medium text-[#60a5fa] bg-[#60a5fa14] px-2 py-0.5 rounded-full">Beta</span>
           )}
-          {!isDraft && story.published_at && (
+          {!isDraft && !isScheduled && story.published_at && (
             <span className="text-[12px] text-[var(--text-muted)]">
               {new Date(story.published_at * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
             </span>
@@ -66,7 +78,7 @@ function StoryCard({ story, onDelete, reshared }) {
           <p className="text-[14px] text-[var(--text-muted)] line-clamp-2 mb-3">{story.subtitle}</p>
         )}
         <div className="flex items-center gap-4 text-[13px] text-[var(--text-muted)]">
-          {!isDraft && (
+          {!isDraft && !isScheduled && (
             <>
               <span className="flex items-center gap-1">
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
@@ -87,6 +99,27 @@ function StoryCard({ story, onDelete, reshared }) {
           )}
           {!reshared && (
             <span className="ml-auto flex items-center gap-2">
+              {isScheduled && (
+                <>
+                  <button
+                    type="button"
+                    disabled={managing}
+                    onClick={() => onManage?.(story, 'publish')}
+                    className="px-2.5 py-1 text-[12px] font-medium rounded-full text-white bg-[#9b7bf7] hover:bg-[#b69aff] transition-colors disabled:opacity-50"
+                  >
+                    Publish now
+                  </button>
+                  <button
+                    type="button"
+                    disabled={managing}
+                    onClick={() => onManage?.(story, 'unschedule')}
+                    className="px-2.5 py-1 text-[12px] font-medium rounded-full hover:bg-[var(--bg-elevated)] transition-colors disabled:opacity-50"
+                    style={{ color: 'var(--text-muted)', border: '1px solid var(--border-default)' }}
+                  >
+                    Unschedule
+                  </button>
+                </>
+              )}
               <Link href={editUrl} className="hover:text-[var(--text-body)] transition-colors p-1" title="Edit">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
               </Link>
@@ -107,13 +140,22 @@ export default function StoriesPage() {
   const [sort, setSort] = useState('');
   const [stories, setStories] = useState([]);
   const [blogsLoading, setBlogsLoading] = useState(true);
+  const [managingId, setManagingId] = useState(null);
+
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab === 'scheduled') setActiveTab(2);
+    else if (tab === 'published') setActiveTab(1);
+    else if (tab === 'drafts') setActiveTab(0);
+  }, []);
 
   useEffect(() => {
     if (!user) return;
     setBlogsLoading(true);
     const url = activeTab === 0 ? '/api/blogs/list?status=draft'
       : activeTab === 1 ? `/api/blogs/list?status=published${sort ? `&sort=${sort}` : ''}`
-      : activeTab === 2 ? '/api/blogs/list?filter=reshared'
+      : activeTab === 2 ? '/api/blogs/list?status=scheduled'
+      : activeTab === 3 ? '/api/blogs/list?filter=reshared'
       : '/api/blogs/list?filter=coauthored';
     fetch(url)
       .then(r => r.ok ? r.json() : { blogs: [] })
@@ -121,6 +163,20 @@ export default function StoriesPage() {
       .catch(() => setStories([]))
       .finally(() => setBlogsLoading(false));
   }, [user, activeTab, sort]);
+
+  const manageStory = async (story, action) => {
+    if (managingId) return;
+    setManagingId(story.id);
+    try {
+      const res = await fetch(`/api/blogs/${story.id}/manage`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) setStories(prev => prev.filter(b => b.id !== story.id));
+    } catch {}
+    setManagingId(null);
+  };
 
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -200,7 +256,7 @@ export default function StoriesPage() {
         ) : stories.length > 0 ? (
           <div>
             {stories.map((story) => (
-              <StoryCard key={story.id} story={story} onDelete={setConfirmTarget} reshared={activeTab === 2 || activeTab === 3} />
+              <StoryCard key={story.id} story={story} onDelete={setConfirmTarget} onManage={manageStory} managing={managingId === story.id} reshared={activeTab === 3 || activeTab === 4} />
             ))}
           </div>
         ) : (
@@ -213,15 +269,16 @@ export default function StoriesPage() {
               )}
             </svg>
             <p className="text-[var(--text-muted)] text-[15px] font-medium mb-1.5">
-              {activeTab === 0 ? 'No drafts yet' : activeTab === 1 ? 'No published stories yet' : activeTab === 2 ? 'No reshared posts yet' : 'No co-authored posts yet'}
+              {activeTab === 0 ? 'No drafts yet' : activeTab === 1 ? 'No published stories yet' : activeTab === 2 ? 'No scheduled posts' : activeTab === 3 ? 'No reshared posts yet' : 'No co-authored posts yet'}
             </p>
             <p className="text-[var(--text-muted)] text-[13px] mb-6">
               {activeTab === 0 ? 'Start writing and your drafts will show up here.'
                 : activeTab === 1 ? 'Once you publish a story, it will appear here.'
-                : activeTab === 2 ? 'Posts you repost from others will appear here.'
+                : activeTab === 2 ? 'Pick Schedule in the editor Publish menu to queue a story here.'
+                : activeTab === 3 ? 'Posts you repost from others will appear here.'
                 : 'Posts where you are an accepted co-author will appear here.'}
             </p>
-            {activeTab < 2 && (
+            {activeTab < 3 && (
               <Link href="/new-blog" className="px-5 py-2 text-[13px] font-medium text-white bg-[#9b7bf7] hover:bg-[#b69aff] rounded-full transition-colors">
                 Write a story
               </Link>

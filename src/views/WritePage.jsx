@@ -815,6 +815,11 @@ export default function WritePage({ slugid }) {
     const [contestMessage, setContestMessage] = useState("");
     const [dangerBusy, setDangerBusy] = useState("");
     const [showPublishMenu, setShowPublishMenu] = useState(false);
+    const [scheduledAt, setScheduledAt] = useState(null);
+    const [showScheduleModal, setShowScheduleModal] = useState(false);
+    const [scheduleInput, setScheduleInput] = useState("");
+    const [scheduleError, setScheduleError] = useState("");
+    const [scheduling, setScheduling] = useState(false);
     const [showCoverModal, setShowCoverModal] = useState(false);
     const [coverCropSrc, setCoverCropSrc] = useState(null); // device image awaiting crop+stylise
     const [coverUploadError, setCoverUploadError] = useState("");
@@ -1702,6 +1707,11 @@ export default function WritePage({ slugid }) {
                         url: cloud.canonical_url || "",
                     };
                 }
+                setScheduledAt(
+                    cloud.status === "scheduled" && cloud.scheduled_at
+                        ? cloud.scheduled_at
+                        : null,
+                );
                 setCoverPreview(persistableCover(cloud.cover_image_r2_key));
                 if (
                     Number.isFinite(cloud.cover_pos_x) &&
@@ -2843,6 +2853,100 @@ export default function WritePage({ slugid }) {
         setPublishing(false);
     };
 
+    const toScheduleInputValue = (date) => {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+            date.getDate(),
+        )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    };
+
+    const openScheduleModal = () => {
+        const defaultMs =
+            scheduledAt && scheduledAt * 1000 > Date.now() + 5 * 60 * 1000
+                ? scheduledAt * 1000
+                : Date.now() + 60 * 60 * 1000;
+        setScheduleInput(toScheduleInputValue(new Date(defaultMs)));
+        setScheduleError("");
+        setShowPublishMenu(false);
+        setShowScheduleModal(true);
+    };
+
+    const doSchedule = async () => {
+        if (scheduling || !scheduleInput) return;
+        const whenMs = new Date(scheduleInput).getTime();
+        if (!Number.isFinite(whenMs) || whenMs < Date.now() + 5 * 60 * 1000) {
+            setScheduleError("Pick a time at least 5 minutes from now.");
+            return;
+        }
+        setScheduling(true);
+        setScheduleError("");
+        try {
+            await coverUploadRef.current;
+        } catch {}
+        try {
+            await syncSubpageDrafts();
+        } catch {}
+        const syncedUpdatedAt =
+            dirtyRef.current || syncInFlightRef.current
+                ? await syncToCloud({ silent: true })
+                : lastKnownUpdatedAt;
+        try {
+            const res = await fetch("/api/blogs/publish", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    slugid: blogId,
+                    title,
+                    subtitle,
+                    tags: Array.isArray(draftDataRef.current.tags)
+                        ? draftDataRef.current.tags
+                        : tags,
+                    publishAs,
+                    collectionId,
+                    editorContent: draftDataRef.current.editorContent,
+                    pageEmoji,
+                    coverUrl: persistableCover(draftDataRef.current.coverPreview),
+                    coverPos,
+                    coverZoom,
+                    slug: pendingSlugRef.current || slug,
+                    status: "scheduled",
+                    scheduledAt: new Date(whenMs).toISOString(),
+                    lastKnownUpdatedAt: syncedUpdatedAt || lastKnownUpdatedAt,
+                    secret,
+                    member_only: memberOnly,
+                    canonicalUrl: canonicalUrl.trim(),
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setScheduleError(data.error || "Could not schedule this story.");
+                setScheduling(false);
+                return;
+            }
+            setScheduledAt(data.scheduledAt || Math.floor(whenMs / 1000));
+            setLastKnownUpdatedAt(data.updatedAt);
+            setBlogVersion((v) =>
+                v
+                    ? {
+                          ...v,
+                          status: "scheduled",
+                          isPublished: false,
+                          updatedAt: data.updatedAt || v.updatedAt,
+                      }
+                    : v,
+            );
+            setHasUnsavedEdits(false);
+            setShowScheduleModal(false);
+            setShowPublishMenu(false);
+            setShowPublishPanel(false);
+            bypassUnloadRef.current = true;
+            window.location.assign("/stories?tab=scheduled");
+        } catch {
+            setScheduleError("Could not schedule this story. Check your connection and retry.");
+            setScheduling(false);
+        }
+    };
+
     const handlePublish = () => doPublish("published");
 
     const handlePublishBeta = async () => {
@@ -3593,6 +3697,25 @@ export default function WritePage({ slugid }) {
                                                                 }}
                                                             />
                                                             Publish Unlisted
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={!canPublish || scheduling}
+                                                            onClick={openScheduleModal}
+                                                            className="w-full px-4 py-2.5 text-left text-[13px] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                                                            style={{
+                                                                color: "var(--text-secondary)",
+                                                            }}
+                                                        >
+                                                            <ion-icon
+                                                                name="time-outline"
+                                                                style={{
+                                                                    fontSize:
+                                                                        "15px",
+                                                                    color: "var(--text-faint)",
+                                                                }}
+                                                            />
+                                                            {scheduledAt ? "Reschedule…" : "Schedule…"}
                                                         </button>
                                                     </>
                                                 )}
@@ -6412,6 +6535,66 @@ export default function WritePage({ slugid }) {
                     )}
                 </AnimatePresence>
             </ViewportPortal>
+
+            {showScheduleModal && (
+                <div
+                    className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 px-4"
+                    onClick={() => !scheduling && setShowScheduleModal(false)}
+                >
+                    <div
+                        className="w-full max-w-md rounded-2xl p-6"
+                        style={{
+                            backgroundColor: "var(--bg-surface)",
+                            border: "1px solid var(--border-default)",
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <h3 className="text-[17px] font-bold text-[var(--text-primary)] mb-1.5">
+                            {scheduledAt ? "Reschedule story" : "Schedule story"}
+                        </h3>
+                        <p className="text-[13px] text-[var(--text-muted)] mb-4">
+                            Your story stays private until the scheduled time, then publishes automatically. Minimum 5 minutes from now.
+                        </p>
+                        <input
+                            type="datetime-local"
+                            value={scheduleInput}
+                            min={toScheduleInputValue(new Date(Date.now() + 5 * 60 * 1000))}
+                            onChange={(e) => setScheduleInput(e.target.value)}
+                            className="w-full rounded-xl px-3.5 py-2.5 text-[14px] outline-none"
+                            style={{
+                                backgroundColor: "var(--bg-elevated)",
+                                border: "1px solid var(--border-default)",
+                                color: "var(--text-primary)",
+                            }}
+                        />
+                        {scheduleError && (
+                            <p className="text-[12px] text-red-500 mt-2">{scheduleError}</p>
+                        )}
+                        <div className="flex items-center justify-end gap-2.5 mt-5">
+                            <button
+                                type="button"
+                                disabled={scheduling}
+                                onClick={() => setShowScheduleModal(false)}
+                                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] transition-colors disabled:opacity-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={scheduling || !scheduleInput}
+                                onClick={doSchedule}
+                                className="px-4 py-2 rounded-xl text-[13px] font-semibold text-white bg-[#9b7bf7] hover:bg-[#b69aff] transition-colors disabled:opacity-50"
+                            >
+                                {scheduling
+                                    ? "Scheduling…"
+                                    : scheduledAt
+                                      ? "Save new time"
+                                      : "Schedule story"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Publish/Update confirmation modal */}
             {showPublishConfirm && (

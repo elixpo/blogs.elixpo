@@ -30,7 +30,7 @@ export async function POST(request, { params }) {
     }
     const publicUrl = `https://blogs.elixpo.com${await getBlogCanonicalPath(db, id)}`;
     const now = Math.floor(Date.now() / 1000);
-    await db.prepare("UPDATE blogs SET status = 'draft', updated_at = ? WHERE id = ?").bind(now, id).run();
+    await db.prepare("UPDATE blogs SET status = 'draft', scheduled_at = NULL, updated_at = ? WHERE id = ?").bind(now, id).run();
     const updated = await db.prepare('SELECT * FROM blogs WHERE id = ?').bind(id).first();
     const etag = await blogEntityTag(updated);
     await invalidateBlogLifecycleCaches(id);

@@ -1,4 +1,5 @@
 const jobs = new Map([
+    ["*/5 * * * *", "scheduled-posts"],
     ["7 * * * *", "contests"],
     ["0 9 * * SUN", "weekly-digest"],
 ]);

@@ -72,7 +72,7 @@ export async function GET(request) {
     }
 
     let query = `
-      SELECT b.id, b.id as slugid, b.slug, b.secret, b.title, b.subtitle, b.status,
+      SELECT b.id, b.id as slugid, b.slug, b.secret, b.title, b.subtitle, b.status, b.scheduled_at,
         b.page_emoji, b.cover_image_r2_key, b.read_time_minutes,
         b.published_as, b.created_at, b.updated_at, b.published_at,
         EXISTS(SELECT 1 FROM reposts WHERE blog_id = b.id) as is_reshared,
@@ -87,7 +87,7 @@ export async function GET(request) {
       params.push(status);
     }
 
-    query += ` ORDER BY ${orderBy || 'b.updated_at DESC'} LIMIT 50`;
+    query += ` ORDER BY ${status === 'scheduled' ? 'b.scheduled_at ASC, b.id ASC' : (orderBy || 'b.updated_at DESC')} LIMIT 50`;
 
     const blogs = await db.prepare(query).bind(...params).all();
 

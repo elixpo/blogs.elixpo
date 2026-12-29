@@ -11,7 +11,7 @@ import { invalidateBlogLifecycleCaches } from '../../../../../../lib/api/v1/blog
 import { getBlogCanonicalPath } from '../../../../../../lib/blogUrl';
 import { notifySearchDiscovery } from '../../../../../../lib/searchDiscovery';
 
-const RESTORABLE = new Set(['draft', 'published', 'unlisted']);
+const RESTORABLE = new Set(['draft', 'scheduled', 'published', 'unlisted']);
 
 export async function POST(request, { params }) {
   const context = requestContext();
@@ -30,11 +30,13 @@ export async function POST(request, { params }) {
         details: { currentEtag: precondition.current }, headers: { ...rateHeaders, ETag: precondition.current },
       });
     }
-    const status = RESTORABLE.has(blog.pre_delete_status) ? blog.pre_delete_status : 'draft';
+    const restorableTarget = blog.pre_delete_status === 'scheduled' && !blog.scheduled_at ? 'draft' : blog.pre_delete_status;
+    const status = RESTORABLE.has(restorableTarget) ? restorableTarget : 'draft';
     const now = Math.floor(Date.now() / 1000);
     await db.prepare(`
-      UPDATE blogs SET status = ?, deleted_at = NULL, pre_delete_status = NULL, updated_at = ? WHERE id = ?
-    `).bind(status, now, id).run();
+      UPDATE blogs SET status = ?, scheduled_at = CASE WHEN ? = 'scheduled' THEN scheduled_at ELSE NULL END,
+        deleted_at = NULL, pre_delete_status = NULL, updated_at = ? WHERE id = ?
+    `).bind(status, status, now, id).run();
     const updated = await db.prepare('SELECT * FROM blogs WHERE id = ?').bind(id).first();
     const etag = await blogEntityTag(updated);
     if (status !== 'draft') await invalidateBlogLifecycleCaches(id);

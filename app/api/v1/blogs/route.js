@@ -25,7 +25,7 @@ import { credentialAllowsPublishedAs } from '../../../../lib/api/v1/personalAcce
 import { contentDiscoveryMetadata } from '../../../../lib/recommendations';
 
 const LIST_SCOPE = 'lixblogs:blog:read';
-const ALLOWED_STATUSES = new Set(['all', 'draft', 'published', 'unlisted', 'trashed']);
+const ALLOWED_STATUSES = new Set(['all', 'draft', 'scheduled', 'published', 'unlisted', 'trashed']);
 
 function serializeBlog(row) {
   return {
@@ -47,6 +47,7 @@ function serializeBlog(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     publishedAt: row.published_at || null,
+    scheduledAt: row.scheduled_at || null,
     deletedAt: row.deleted_at || null,
   };
 }
@@ -60,7 +61,7 @@ export async function GET(request) {
   const searchParams = new URL(request.url).searchParams;
   const status = searchParams.get('status') || 'all';
   if (!ALLOWED_STATUSES.has(status)) {
-    return apiError(context, 'invalid_status', 'status must be all, draft, published, unlisted, or trashed.', 400, { headers: rateHeaders });
+    return apiError(context, 'invalid_status', 'status must be all, draft, scheduled, published, unlisted, or trashed.', 400, { headers: rateHeaders });
   }
 
   let page;
@@ -100,7 +101,7 @@ export async function GET(request) {
     const rows = await db.prepare(`
       SELECT b.id, b.slug, b.title, b.subtitle, b.status, b.author_id,
         b.published_as, b.collection_id, b.page_emoji, b.cover_image_r2_key,
-        b.member_only, b.secret, b.license, b.created_at, b.updated_at, b.published_at, b.deleted_at
+        b.member_only, b.secret, b.license, b.created_at, b.updated_at, b.published_at, b.scheduled_at, b.deleted_at
       FROM blogs b
       WHERE (
         b.author_id = ?
