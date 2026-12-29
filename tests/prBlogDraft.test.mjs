@@ -139,10 +139,13 @@ if __name__ == '__main__':
     unittest.main()
 `;
 
-  const result = spawnSync('python', ['-c', pyTest], {
+  const runPython = (command) => spawnSync(command, ['-c', pyTest], {
     cwd: path.dirname(pythonScript),
     encoding: 'utf8',
   });
+
+  let result = runPython('python');
+  if (result.error?.code === 'ENOENT') result = runPython('python3');
 
   assert.equal(result.status, 0, `Python tests failed:\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`);
 });
