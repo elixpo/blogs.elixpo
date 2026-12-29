@@ -8,6 +8,8 @@ const FIELDS = `b.id, b.slug, b.title, b.subtitle, b.cover_image_r2_key,
 const EXCLUDE_TEST =
     "b.author_id NOT IN (SELECT id FROM users WHERE LOWER(username) = 'selenium-cutlet')";
 const EXCLUDE_DELETED = "b.deleted_at IS NULL";
+const EXCLUDE_PRIVATE_ORG =
+    "(o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')";
 const CACHE_HEADERS = {
     "Cache-Control":
         "public, max-age=60, s-maxage=300, stale-while-revalidate=900",
@@ -52,7 +54,8 @@ export async function GET(request, { params }) {
         const tagQuery = db
             .prepare(`
       SELECT ${FIELDS} FROM blogs b
-      WHERE b.status = 'published' AND b.secret = 0 AND ${EXCLUDE_DELETED} AND b.id != ? AND ${EXCLUDE_TEST}
+      LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+      WHERE b.status = 'published' AND b.secret = 0 AND ${EXCLUDE_DELETED} AND ${EXCLUDE_PRIVATE_ORG} AND b.id != ? AND ${EXCLUDE_TEST}
         AND b.id IN (
           SELECT blog_id FROM blog_tags WHERE tag IN (SELECT tag FROM blog_tags WHERE blog_id = ?)
         )
@@ -65,7 +68,8 @@ export async function GET(request, { params }) {
             ? db
                   .prepare(`
         SELECT ${FIELDS} FROM blogs b
-        WHERE b.status = 'published' AND b.secret = 0 AND ${EXCLUDE_DELETED} AND b.author_id = ? AND b.id != ?
+        LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+        WHERE b.status = 'published' AND b.secret = 0 AND ${EXCLUDE_DELETED} AND ${EXCLUDE_PRIVATE_ORG} AND b.author_id = ? AND b.id != ?
         ORDER BY b.published_at DESC LIMIT ?
       `)
                   .bind(authorId, slugid, candidateLimit)
@@ -75,7 +79,8 @@ export async function GET(request, { params }) {
         const trendQuery = db
             .prepare(`
       SELECT ${FIELDS} FROM blogs b
-      WHERE b.status = 'published' AND b.secret = 0 AND ${EXCLUDE_DELETED} AND b.id != ? AND ${EXCLUDE_TEST}
+      LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+      WHERE b.status = 'published' AND b.secret = 0 AND ${EXCLUDE_DELETED} AND ${EXCLUDE_PRIVATE_ORG} AND b.id != ? AND ${EXCLUDE_TEST}
       ORDER BY b.like_count DESC, b.view_count DESC, b.published_at DESC LIMIT ?
     `)
             .bind(slugid, candidateLimit)
