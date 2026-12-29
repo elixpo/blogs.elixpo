@@ -14,6 +14,7 @@ export default function robots() {
       allow: ['/', '/api/og'],
       disallow: [
         '/api/',
+        '/preview/',
         '/edit/',
         '/new-blog',
         '/settings',

@@ -273,6 +273,7 @@ export async function DELETE(request, { params }) {
         db.prepare('DELETE FROM subpages WHERE blog_id = ?').bind(id),
         db.prepare('DELETE FROM blog_collab_state WHERE blog_id = ?').bind(id),
         db.prepare('DELETE FROM media_uploads WHERE blog_id = ?').bind(id),
+        db.prepare('DELETE FROM blog_preview_links WHERE blog_id = ?').bind(id),
         db.prepare('DELETE FROM blogs WHERE id = ?').bind(id),
       ]);
     } else {
