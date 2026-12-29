@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../lib/auth';
+import { normalizeTags, validCoverUrl, generateSlug } from '../../../../lib/blogSlug';
 import { requestTooLarge, byteLength, MAX_BLOG_CONTENT_BYTES, MAX_TITLE_LEN, MAX_SUBTITLE_LEN } from '../../../../lib/limits';
 import { readTimeFromWords } from '../../../../lib/readTime';
 import { BLOG_LICENSES } from '../../../../lib/curatedCollections';
@@ -361,28 +362,6 @@ export async function POST(request) {
     console.error('Publish error:', e);
     return NextResponse.json({ error: 'Failed to publish' }, { status: 500 });
   }
-}
-
-function normalizeTags(tags) {
-  return [...new Set(tags
-    .filter((tag) => typeof tag === 'string')
-    .map((tag) => tag.trim().toLowerCase())
-    .filter(Boolean))].slice(0, 5);
-}
-
-function validCoverUrl(url) {
-  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
-}
-
-function generateSlug(title) {
-  if (!title) return '';
-  return title
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .slice(0, 80)
-    .replace(/^-|-$/g, '');
 }
 
 function parseEditorContent(content) {
