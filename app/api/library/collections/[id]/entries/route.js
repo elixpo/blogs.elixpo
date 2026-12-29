@@ -156,12 +156,10 @@ export async function DELETE(request, { params }) {
 
   try {
     const db = await dbConnection();
-    const collection = await db.prepare('SELECT user_id FROM bookmark_collections WHERE id = ?').bind(id).first();
-    const blog = await db.prepare('SELECT author_id FROM blogs WHERE id = ? OR slugid = ? LIMIT 1').bind(blogId, blogId).first();
-    if (!collection || !blog) return NextResponse.json({ error: 'Entry not found' }, { status: 404 });
-    if (collection.user_id !== session.userId && blog.author_id !== session.userId) {
-      return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
-    }
+    const collection = await getOwnedCollection(db, id, session.userId);
+    if (!collection) return NextResponse.json({ error: 'Collection not found' }, { status: 404 });
+    const blog = await db.prepare('SELECT id FROM blogs WHERE id = ? OR slugid = ? LIMIT 1').bind(blogId, blogId).first();
+    if (!blog) return NextResponse.json({ error: 'Entry not found' }, { status: 404 });
     const result = await db.prepare(`
       DELETE FROM curated_collection_entries WHERE collection_id = ? AND blog_id = ?
     `).bind(id, blog.id).run();
