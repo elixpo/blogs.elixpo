@@ -1233,7 +1233,7 @@ export default function OrgManagePage({ slug }) {
           <div className="w-full max-w-sm rounded-2xl p-6" style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-default)' }} onClick={e => e.stopPropagation()}>
             <h3 className="text-[17px] font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Delete “{org.name}”?</h3>
             <p className="text-[13px] mb-5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              This permanently deletes the organization, its collections and memberships. This can’t be undone.
+              This permanently deletes the organization, its collections and memberships. Stories move to their authors’ personal profiles. This can’t be undone.
             </p>
             <div className="flex justify-end gap-2">
               <button onClick={() => setDeleteConfirm(false)} disabled={deleting} className="px-4 py-2 text-[13px] rounded-full disabled:opacity-60" style={{ color: 'var(--text-muted)', border: '1px solid var(--border-default)' }}>Cancel</button>
