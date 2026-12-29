@@ -8,6 +8,7 @@ import { invalidateBlogLifecycleCaches } from '../../../../../lib/api/v1/blogCac
 import { getBlogCanonicalPath } from '../../../../../lib/blogUrl';
 import { notifySearchDiscovery } from '../../../../../lib/searchDiscovery';
 import { publishScheduledBlog } from '../../../../../lib/scheduledPosts';
+import { isModerationHeld, MODERATION_HOLD_MESSAGE } from '../../../../../lib/moderationHold';
 
 const ACTION_STATUS = { unlist: 'unlisted', archive: 'archived' };
 
@@ -30,6 +31,9 @@ export async function PATCH(request, { params }) {
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
     if (blog.author_id !== session.userId) {
       return NextResponse.json({ error: 'Only the blog owner can change its publication state' }, { status: 403 });
+    }
+    if (isModerationHeld(blog)) {
+      return NextResponse.json({ error: MODERATION_HOLD_MESSAGE }, { status: 409 });
     }
     const now = Math.floor(Date.now() / 1000);
 

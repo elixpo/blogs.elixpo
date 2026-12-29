@@ -20,6 +20,7 @@ import { findProfanity } from '../../../../../../lib/validate';
 import { readTimeFromWords } from '../../../../../../lib/readTime';
 import { invalidateBlogLifecycleCaches } from '../../../../../../lib/api/v1/blogCache';
 import { notifySearchDiscovery } from '../../../../../../lib/searchDiscovery';
+import { isModerationHeld, MODERATION_HOLD_MESSAGE } from '../../../../../../lib/moderationHold';
 
 export async function POST(request, { params }) {
   const context = requestContext();
@@ -37,6 +38,9 @@ export async function POST(request, { params }) {
     const blog = await db.prepare('SELECT * FROM blogs WHERE id = ? AND deleted_at IS NULL').bind(id).first();
     if (!blog || !(await canEditBlog(db, id, auth.userId)).ok) {
       return apiError(context, 'blog_not_found', 'The blog was not found.', 404, { headers: rateHeaders });
+    }
+    if (isModerationHeld(blog)) {
+      return apiError(context, 'moderation_hold', MODERATION_HOLD_MESSAGE, 409, { headers: rateHeaders });
     }
     let content;
     try { content = decompressBlogContent(blog.content) || []; } catch { content = []; }
@@ -65,10 +69,24 @@ export async function POST(request, { params }) {
       });
     }
     const now = Math.floor(Date.now() / 1000);
-    await db.prepare(`
+    const published = await db.prepare(`
       UPDATE blogs SET status = ?, published_at = COALESCE(published_at, ?), scheduled_at = NULL,
-        read_time_minutes = ?, updated_at = ? WHERE id = ?
+        read_time_minutes = ?, updated_at = ?,
+        moderation_score = NULL, moderation_status = 'Pending', moderation_reason = NULL, moderation_evaluated_at = NULL
+      WHERE id = ? AND status != 'under_review'
     `).bind(targetStatus, now, readTimeFromWords(countBlockWords(content)), now, id).run();
+    if (!published?.meta?.changes) {
+      await abandonIdempotentOperation(db, {
+        userId: auth.userId, operation: 'blogs.publish', key: idempotencyKey, requestHash,
+      });
+      return apiError(context, 'moderation_hold', MODERATION_HOLD_MESSAGE, 409, { headers: rateHeaders });
+    }
+    const moderationWork = import('../../../../../../lib/github')
+      .then(({ dispatchModerationCheck }) => dispatchModerationCheck(id))
+      .catch((error) => console.error('Moderation dispatch failed (the schedule will pick it up):', error?.message || error));
+    import('@cloudflare/next-on-pages')
+      .then(({ getRequestContext }) => getRequestContext().ctx.waitUntil(moderationWork))
+      .catch(() => {});
     const updated = await db.prepare('SELECT * FROM blogs WHERE id = ?').bind(id).first();
     const etag = await blogEntityTag(updated);
     const path = await getBlogCanonicalPath(db, id);
