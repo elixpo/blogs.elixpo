@@ -6,6 +6,7 @@ import {
   buildCloudinaryAuthorizationUrl,
   isValidCloudinaryCloudName,
 } from '../../../../../lib/cloudinaryOAuth';
+import { safeRelativeRedirect } from '../../../../../lib/safeRedirect';
 
 export async function GET(request) {
   const session = await getSession();
@@ -22,9 +23,7 @@ export async function GET(request) {
     if (requestedCloudName && !isValidCloudinaryCloudName(requestedCloudName)) {
       return NextResponse.redirect(new URL('/settings?tab=integrations&cloudinary=invalid_environment', request.url));
     }
-    const safeNext = requestedNext.startsWith('/') && !requestedNext.startsWith('//')
-      ? requestedNext
-      : '/settings?tab=integrations';
+    const safeNext = safeRelativeRedirect(requestedNext) || '/settings?tab=integrations';
     const response = NextResponse.redirect(buildCloudinaryAuthorizationUrl({ origin, state }));
     const cookieOptions = {
       httpOnly: true,

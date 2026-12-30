@@ -4,10 +4,11 @@ import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
 import { getDB } from '../../../../../lib/cloudflare';
 import { exchangeCode, inspectPollinationsToken, pollinationsEnabled, savePollinationsConnection } from '../../../../../lib/pollinations';
+import { safeRelativeRedirect } from '../../../../../lib/safeRedirect';
 
 function finish(request, result, reference = '') {
   const savedNext = request.cookies.get('pollinations_oauth_next')?.value || '';
-  const destination = new URL(savedNext.startsWith('/') && !savedNext.startsWith('//') ? savedNext : '/settings?tab=integrations', request.url);
+  const destination = new URL(safeRelativeRedirect(savedNext) || '/settings?tab=integrations', request.url);
   destination.searchParams.set('pollinations', result);
   if (reference) destination.searchParams.set('pollinations_ref', reference);
   const response = NextResponse.redirect(destination);
