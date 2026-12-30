@@ -232,13 +232,36 @@ export async function DELETE(request) {
       return NextResponse.json({ error: 'Only the owner can delete an organization' }, { status: 403 });
     }
 
-    // Cascade: members, invites, collections, namespace
-    const { releaseName } = await import('../../../lib/namespace');
-    await db.prepare('DELETE FROM org_members WHERE org_id = ?').bind(orgId).run();
-    await db.prepare('DELETE FROM org_invites WHERE org_id = ?').bind(orgId).run();
-    await db.prepare('DELETE FROM collections WHERE org_id = ?').bind(orgId).run();
-    await db.prepare('DELETE FROM orgs WHERE id = ?').bind(orgId).run();
-    if (org.slug) await releaseName(db, org.slug);
+    const statements = [
+      db.prepare("UPDATE blogs SET published_as = 'personal', collection_id = NULL WHERE published_as = ?")
+        .bind(`org:${orgId}`),
+      db.prepare("DELETE FROM follows WHERE following_type = 'org' AND following_id = ?").bind(orgId),
+      db.prepare("DELETE FROM mutes WHERE target_type = 'org' AND target_id = ?").bind(orgId),
+      db.prepare("DELETE FROM creator_follow_events WHERE target_type = 'org' AND target_id = ?").bind(orgId),
+      db.prepare('DELETE FROM org_members WHERE org_id = ?').bind(orgId),
+      db.prepare('DELETE FROM org_invites WHERE org_id = ?').bind(orgId),
+      db.prepare('DELETE FROM org_member_invites WHERE org_id = ?').bind(orgId),
+      db.prepare('DELETE FROM collections WHERE org_id = ?').bind(orgId),
+      db.prepare('DELETE FROM orgs WHERE id = ?').bind(orgId),
+    ];
+    if (org.slug) {
+      statements.push(
+        db.prepare("DELETE FROM namespaces WHERE name = ? AND owner_type = 'org' AND owner_id = ?")
+          .bind(org.slug.toLowerCase().trim(), orgId),
+      );
+    }
+    await db.batch(statements);
+
+    const { kvInvalidate, PUBLIC_SITEMAP_CACHE_KEY } = await import('../../../lib/cache');
+    await kvInvalidate(
+      PUBLIC_SITEMAP_CACHE_KEY,
+      'v1:tags:popular:v3:30',
+      'v1:tags:popular:v3:12',
+      'v1:trending:3',
+      'v1:trending:5',
+      'v1:trending:10',
+      'v1:feed:anon:trending:p1',
+    );
 
     return NextResponse.json({ ok: true });
   } catch (e) {
