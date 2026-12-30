@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../../lib/interactionTarget';
 
 // GET — clap status
 export async function GET(request, { params }) {
@@ -37,7 +38,7 @@ export async function POST(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    const blog = await db.prepare('SELECT 1 AS found FROM blogs WHERE id = ?').bind(slugid).first();
+    const blog = await getInteractiveBlog(db, slugid);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     await db.prepare(`

@@ -2,6 +2,7 @@ export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { parseLimit, parsePage } from '../../../../lib/pagination';
 import { getSession } from '../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../lib/interactionTarget';
 
 // GET — list bookmarks, optionally filtered by collection
 export async function GET(request) {
@@ -65,7 +66,7 @@ export async function POST(request) {
     const { getDB } = await import('../../../../lib/cloudflare');
     const db = getDB();
 
-    const blog = await db.prepare('SELECT 1 AS found FROM blogs WHERE id = ?').bind(blogId).first();
+    const blog = await getInteractiveBlog(db, blogId);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
     if (collectionId) {
       const collection = await db.prepare('SELECT 1 AS found FROM bookmark_collections WHERE id = ? AND user_id = ?').bind(collectionId, session.userId).first();
