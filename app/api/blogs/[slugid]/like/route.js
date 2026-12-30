@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../../lib/interactionTarget';
 
 // GET — check like status + count
 export async function GET(request, { params }) {
@@ -34,7 +35,7 @@ export async function POST(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    const blog = await db.prepare('SELECT 1 AS found FROM blogs WHERE id = ?').bind(slugid).first();
+    const blog = await getInteractiveBlog(db, slugid);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     const existing = await db.prepare('SELECT 1 FROM likes WHERE blog_id = ? AND user_id = ?')
@@ -53,7 +54,6 @@ export async function POST(request, { params }) {
 
       // Notify blog author
       try {
-        const blog = await db.prepare('SELECT author_id, title FROM blogs WHERE id = ?').bind(slugid).first();
         const user = await db.prepare('SELECT username, display_name, avatar_url FROM users WHERE id = ?').bind(session.userId).first();
         if (blog && blog.author_id !== session.userId) {
           const { notify } = await import('../../../../../lib/notify');
