@@ -94,6 +94,6 @@ export async function GET(request) {
     return NextResponse.json({ blogs: blogs?.results || [] });
   } catch (e) {
     console.error('List blogs error:', e);
-    return NextResponse.json({ blogs: [] });
+    return NextResponse.json({ error: 'Blogs could not be listed.' }, { status: 503 });
   }
 }
