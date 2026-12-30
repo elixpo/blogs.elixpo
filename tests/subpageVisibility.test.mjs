@@ -52,6 +52,7 @@ function setup() {
           ('b-open', 'open-post', 'Open Post', 'u-author', 'personal', 'published', 0, 0, ${now - 3600}, NULL),
           ('b-paid', 'paid-post', 'Paid Post', 'u-author', 'personal', 'published', 1, 0, ${now - 3600}, NULL),
           ('b-priv', 'priv-post', 'Private Org Post', 'u-author', 'org:org-priv', 'published', 0, 0, ${now - 3600}, NULL),
+          ('b-paid-priv', 'paid-priv-post', 'Paid Private Org Post', 'u-author', 'org:org-priv', 'published', 1, 0, ${now - 3600}, NULL),
           ('b-secret', 'secret-post', 'Secret Post', 'u-author', 'personal', 'published', 0, 1, ${now - 3600}, NULL),
           ('b-draft', 'draft-post', 'Draft Post', 'u-author', 'personal', 'draft', 0, 0, NULL, NULL);
 
@@ -59,6 +60,7 @@ function setup() {
           ('sp-open', 'b-open', 'Open subpage', '[]', ${now - 100}, ${now - 100}, 'doc'),
           ('sp-paid', 'b-paid', 'Paid subpage', '[]', ${now - 100}, ${now - 100}, 'doc'),
           ('sp-priv', 'b-priv', 'Private org subpage', '[]', ${now - 100}, ${now - 100}, 'doc'),
+          ('sp-paid-priv', 'b-paid-priv', 'Paid private org subpage', '[]', ${now - 100}, ${now - 100}, 'doc'),
           ('sp-secret', 'b-secret', 'Secret subpage', '[]', ${now - 100}, ${now - 100}, 'doc'),
           ('sp-draft', 'b-draft', 'Draft subpage', '[]', ${now - 100}, ${now - 100}, 'doc');
     `);
@@ -136,6 +138,12 @@ test(
             assert.equal(
                 await getAs("u-org-member", "/api/subpages?blogId=b-priv"),
                 200,
+            );
+
+            assert.equal(await getAs("u-member", "/api/subpages?id=sp-paid-priv"), 403);
+            assert.equal(
+                await getAs("u-member", "/api/subpages?blogId=b-paid-priv"),
+                403,
             );
 
             assert.equal(

@@ -23,12 +23,13 @@ async function canReadSubpages(db, blog, userId) {
   if (blog.member_only) {
     if (!userId) return false;
     const me = await db.prepare('SELECT tier FROM users WHERE id = ?').bind(userId).first();
-    if (getLimits(me?.tier).canReadMemberOnly) return true;
-    const coAuthor = await db
-      .prepare("SELECT 1 FROM blog_co_authors WHERE blog_id = ? AND user_id = ? AND status = 'accepted'")
-      .bind(blog.id, userId)
-      .first();
-    return Boolean(coAuthor);
+    if (!getLimits(me?.tier).canReadMemberOnly) {
+      const coAuthor = await db
+        .prepare("SELECT 1 FROM blog_co_authors WHERE blog_id = ? AND user_id = ? AND status = 'accepted'")
+        .bind(blog.id, userId)
+        .first();
+      if (!coAuthor) return false;
+    }
   }
 
   if (typeof blog.published_as === 'string' && blog.published_as.startsWith('org:')) {
@@ -38,12 +39,13 @@ async function canReadSubpages(db, blog, userId) {
       .first();
     if (org && String(org.visibility || '').toLowerCase() === 'private') {
       if (!userId) return false;
-      if (org.owner_id === userId) return true;
-      const member = await db
-        .prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
-        .bind(org.id, userId)
-        .first();
-      return Boolean(member);
+      if (org.owner_id !== userId) {
+        const member = await db
+          .prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
+          .bind(org.id, userId)
+          .first();
+        if (!member) return false;
+      }
     }
   }
 
