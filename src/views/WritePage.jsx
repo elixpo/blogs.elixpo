@@ -138,11 +138,6 @@ const CollaboratorPanel = dynamic(
     { ssr: false },
 );
 
-const DraftPreviewModal = dynamic(
-    () => import("../components/DraftPreviewModal"),
-    { ssr: false },
-);
-
 const STORAGE_KEY_PREFIX = "lixblogs_draft_";
 
 function getDraftKey(slugid) {
@@ -506,9 +501,9 @@ function HamburgerMenu({
             icon: "people-outline",
         },
         {
-            label: "Share draft preview",
+            label: "Copy publishable link",
             action: onShareDraft,
-            icon: "eye-outline",
+            icon: "link-outline",
         },
         {
             label: "Copy blog ID",
@@ -886,7 +881,6 @@ export default function WritePage({ slugid }) {
     const clipboardToastTimerRef = useRef(null);
     const [showShortcuts, setShowShortcuts] = useState(false);
     const [showCollabPanel, setShowCollabPanel] = useState(false);
-    const [showPreviewModal, setShowPreviewModal] = useState(false);
     const [showColorPanel, setShowColorPanel] = useState(false);
     const [pageColor, setPageColor] = useState(null);
     const [slug, setSlug] = useState("");
@@ -3815,7 +3809,10 @@ export default function WritePage({ slugid }) {
                     <HamburgerMenu
                         onImport={() => mdUploadRef.current?.click()}
                         onInvite={() => setShowCollabPanel(true)}
-                        onShareDraft={() => setShowPreviewModal(true)}
+                        onShareDraft={() => {
+                            const url = `${window.location.origin}/${username}/${slug || slugid}`;
+                            navigator.clipboard.writeText(url).catch(() => {});
+                        }}
                         onCopyBlogId={async () => {
                             try {
                                 await navigator.clipboard.writeText(blogId);
@@ -6314,19 +6311,6 @@ export default function WritePage({ slugid }) {
                     onClose={() => setShowCollabPanel(false)}
                 />
             )}
-            <ViewportPortal>
-                <DraftPreviewModal
-                    open={showPreviewModal}
-                    onClose={() => setShowPreviewModal(false)}
-                    blogId={blogId}
-                    blogStatus={isPublished ? "published" : scheduledAt ? "scheduled" : "draft"}
-                    hasUnsavedChanges={dirtyRef.current || syncStatus === "syncing"}
-                    onSaveBeforeCreate={async () => {
-                        await syncToCloud({ silent: false });
-                        return !dirtyRef.current;
-                    }}
-                />
-            </ViewportPortal>
 
             {/* Saved to cloud toast */}
             <ViewportPortal>
