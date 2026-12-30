@@ -2,6 +2,7 @@ export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
 import { classifyDevice, recordAnalyticsEvent, rotatingVisitorHash } from '../../../../../lib/analytics';
+import { getInteractiveBlog } from '../../../../../lib/interactionTarget';
 
 // Retrieve the latest resumable position. Furthest progress remains separate
 // because creator analytics must not move backwards.
@@ -41,7 +42,7 @@ export async function POST(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    const blog = await db.prepare('SELECT 1 AS found FROM blogs WHERE id = ?').bind(slugid).first();
+    const blog = await getInteractiveBlog(db, slugid);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     await db.prepare(`
