@@ -2,6 +2,8 @@ export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../lib/auth';
 import { requestTooLarge, byteLength, MAX_SUBPAGE_CONTENT_BYTES, MAX_SUBPAGES_PER_BLOG, MAX_CANVAS_PER_BLOG } from '../../../lib/limits';
+import { getLimits } from '../../../lib/tiers';
+import { canEditBlog } from '../../../lib/permissions';
 
 const MILLIS_TIMESTAMP_THRESHOLD = 100_000_000_000;
 
@@ -9,6 +11,45 @@ function toEpochSeconds(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return value;
   return n >= MILLIS_TIMESTAMP_THRESHOLD ? Math.floor(n / 1000) : n;
+}
+
+async function canReadSubpages(db, blog, userId) {
+  if (!blog) return false;
+  if (userId && (await canEditBlog(db, blog.id, userId)).ok) return true;
+  if (blog.deleted_at !== null && blog.deleted_at !== undefined) return false;
+  if (blog.status !== 'published' && blog.status !== 'unlisted') return false;
+  if (blog.secret) return false;
+
+  if (blog.member_only) {
+    if (!userId) return false;
+    const me = await db.prepare('SELECT tier FROM users WHERE id = ?').bind(userId).first();
+    if (!getLimits(me?.tier).canReadMemberOnly) {
+      const coAuthor = await db
+        .prepare("SELECT 1 FROM blog_co_authors WHERE blog_id = ? AND user_id = ? AND status = 'accepted'")
+        .bind(blog.id, userId)
+        .first();
+      if (!coAuthor) return false;
+    }
+  }
+
+  if (typeof blog.published_as === 'string' && blog.published_as.startsWith('org:')) {
+    const org = await db
+      .prepare('SELECT id, owner_id, visibility FROM orgs WHERE id = ?')
+      .bind(blog.published_as.slice(4))
+      .first();
+    if (org && String(org.visibility || '').toLowerCase() === 'private') {
+      if (!userId) return false;
+      if (org.owner_id !== userId) {
+        const member = await db
+          .prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
+          .bind(org.id, userId)
+          .first();
+        if (!member) return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 // POST — create a new subpage
@@ -100,14 +141,12 @@ export async function GET(request) {
       const subpage = await db.prepare('SELECT * FROM subpages WHERE id = ?').bind(subpageId).first();
       if (!subpage) return NextResponse.json({ error: 'Subpage not found' }, { status: 404 });
 
-      // Access control: published parent → any signed-in user may read;
-      // draft/archived → only users who can edit the parent blog.
-      const parent = await db.prepare('SELECT status FROM blogs WHERE id = ?').bind(subpage.blog_id).first();
-      const isPublic = parent && (parent.status === 'published' || parent.status === 'unlisted');
-      if (!isPublic) {
-        const { canEditBlog } = await import('../../../lib/permissions');
-        const perm = await canEditBlog(db, subpage.blog_id, session.userId);
-        if (!perm.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      const parent = await db
+        .prepare('SELECT id, status, secret, member_only, published_as, deleted_at FROM blogs WHERE id = ?')
+        .bind(subpage.blog_id)
+        .first();
+      if (!(await canReadSubpages(db, parent, session.userId))) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
 
       // Canvas scenes are stored as plain JSON strings (no gzip), docs are gzip-compressed.
@@ -131,22 +170,13 @@ export async function GET(request) {
     // Accept id or slug (edit URLs use the slug in prod) — sub-pages are keyed
     // by the canonical blog id.
     let canonicalBlogId = blogId;
-    const parentRow = await db.prepare('SELECT id, status FROM blogs WHERE id = ? OR LOWER(slug) = LOWER(?) ORDER BY (id = ?) DESC LIMIT 1')
+    const parentRow = await db.prepare('SELECT id, status, secret, member_only, published_as, deleted_at FROM blogs WHERE id = ? OR LOWER(slug) = LOWER(?) ORDER BY (id = ?) DESC LIMIT 1')
       .bind(blogId, blogId, blogId).first();
     if (parentRow?.id) canonicalBlogId = parentRow.id;
 
-    // Draft subpage titles are private. Published and unlisted parents stay
-    // readable to signed-in users; everything else requires edit access.
-    const isPublic = parentRow && (parentRow.status === 'published' || parentRow.status === 'unlisted');
-    if (!isPublic) {
-      const { canEditBlog } = await import('../../../lib/permissions');
-      const permission = await canEditBlog(db, canonicalBlogId, session.userId);
-      if (!permission.ok) {
-        return NextResponse.json(
-          { error: permission.notFound ? 'Blog not found' : 'Forbidden' },
-          { status: permission.notFound ? 404 : 403 },
-        );
-      }
+    if (!parentRow) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
+    if (!(await canReadSubpages(db, parentRow, session.userId))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const { results } = await db.prepare(
