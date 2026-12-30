@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSearchQuery, buildBlogSearch, isEmptyQuery, SORTS, escapeLikePattern } from '../lib/searchQuery.js';
+import { D1_MAX_BOUND_PARAMS } from '../lib/d1Batch.js';
 
 // ── parsing ─────────────────────────────────────────────────────────────────
 test('parses bare free text', () => {
@@ -189,6 +190,21 @@ test('placeholder count matches bind count', () => {
   const q = 'tag:ai -tag:spam author:bob -author:eve org:gdgoc rookie "open source" created:2025-10-01 is:unlisted';
   const { where, binds } = buildBlogSearch(parseSearchQuery(q));
   assert.equal((where.match(/\?/g) || []).length, binds.length, 'a mismatch here is a runtime SQL error');
+});
+
+test('bind count stays under the D1 statement parameter limit', () => {
+  const longText = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ');
+  const longLists = [
+    Array.from({ length: 120 }, () => 'tag:release').join(' '),
+    Array.from({ length: 120 }, () => 'author:alice').join(' '),
+    Array.from({ length: 120 }, () => '-is:published').join(' '),
+    Array.from({ length: 60 }, () => 'created:2025-01-01..2025-02-01').join(' '),
+  ];
+  for (const q of [longText, ...longLists]) {
+    const { where, binds } = buildBlogSearch(parseSearchQuery(q));
+    assert.ok(binds.length <= D1_MAX_BOUND_PARAMS - 1, `${q.slice(0, 40)}: ${binds.length} binds`);
+    assert.equal((where.match(/\?/g) || []).length, binds.length);
+  }
 });
 
 test('-word and -"phrase" exclude instead of matching', () => {
