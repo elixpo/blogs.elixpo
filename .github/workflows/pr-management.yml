@@ -3,21 +3,12 @@ name: PR Management
 on:
   workflow_call:
 
-permissions:
-  pull-requests: write
-  issues: write
-  contents: read
-
+# Inherit the permissions scoped to the calling job in elixpo-ci.yml.
 jobs:
   pr-management:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-
       - name: Auto-assign PR author
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:

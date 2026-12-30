@@ -3,10 +3,7 @@ name: Stale Issue and PR Management
 on:
   workflow_call:
 
-permissions:
-  issues: write
-  pull-requests: write
-
+# Inherit the permissions scoped to the calling job in elixpo-ci.yml.
 jobs:
   stale:
     runs-on: ubuntu-latest

@@ -3,7 +3,7 @@
 # Configure your project in .elixpo/project.yml
 #
 # What this does:
-#   PR opened/updated  → auto-label, auto-assign
+#   Internal PR opened/updated  → auto-label, auto-assign
 #   issue/PR agent work is owned by the separately gated OreoFlow workflows
 #   weekly cron        → stale issue/PR cleanup
 #
@@ -21,9 +21,20 @@ on:
 
 jobs:
   pr-manage:
-    if: github.event_name == 'pull_request'
+    # Fork and Dependabot PRs still run the independent test and build workflows.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    permissions:
+      issues: write
+      pull-requests: write
     uses: ./.github/workflows/pr-management.yml
 
   stale:
     if: github.event_name == 'schedule'
+    permissions:
+      issues: write
+      pull-requests: write
     uses: ./.github/workflows/stale-management.yml
