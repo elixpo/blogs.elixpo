@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 
 import { NextResponse } from 'next/server';
+import { getSession } from '../../../../../lib/auth';
 import { decompressBlogContent } from '../../../../../lib/compress';
 
 function presentRevision(row) {
@@ -16,6 +17,27 @@ function presentRevision(row) {
   };
 }
 
+// A private-organization post keeps its public revision history behind the
+// same membership rule as its subpages: owner and org members only.
+async function canReadRevisionHistory(db, blog) {
+  if (typeof blog.published_as !== 'string' || !blog.published_as.startsWith('org:')) {
+    return true;
+  }
+  const org = await db.prepare('SELECT id, owner_id, visibility FROM orgs WHERE id = ?')
+    .bind(blog.published_as.slice(4))
+    .first();
+  if (!org || String(org.visibility || 'public').toLowerCase() !== 'private') return true;
+
+  const session = await getSession().catch(() => null);
+  const viewerId = session?.userId;
+  if (!viewerId) return false;
+  if (org.owner_id === viewerId) return true;
+  const member = await db.prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
+    .bind(org.id, viewerId)
+    .first();
+  return Boolean(member);
+}
+
 export async function GET(request, { params }) {
   const { slugid } = await params;
 
@@ -23,11 +45,14 @@ export async function GET(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
     const blog = await db.prepare(`
-      SELECT id FROM blogs
+      SELECT id, published_as FROM blogs
       WHERE id = ? AND status IN ('published', 'unlisted')
         AND secret = 0 AND COALESCE(member_only, 0) = 0 AND deleted_at IS NULL
     `).bind(slugid).first();
     if (!blog) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!(await canReadRevisionHistory(db, blog))) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
 
     const versionId = new URL(request.url).searchParams.get('version');
     if (!versionId) {
