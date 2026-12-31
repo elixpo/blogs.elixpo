@@ -91,7 +91,10 @@ export async function POST(request) {
     const excerpt = editorContent ? excerptFromBlocks(editorContent) : '';
     const normalizedTags = Array.isArray(tags) ? normalizeTags(tags) : null;
 
-    const existing = await db.prepare('SELECT id, author_id, status, published_as, slug, secret, member_only, license, language, region, canonical_url FROM blogs WHERE id = ?').bind(slugid).first();
+    const existing = await db.prepare('SELECT id, author_id, status, published_as, slug, secret, member_only, license, language, region, canonical_url, deleted_at FROM blogs WHERE id = ?').bind(slugid).first();
+    if (existing?.deleted_at) {
+      return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
+    }
     const profile = await db.prepare('SELECT locale FROM users WHERE id = ?').bind(existing?.author_id || session.userId).first();
     const discovery = contentDiscoveryMetadata({
       language: language ?? existing?.language,
