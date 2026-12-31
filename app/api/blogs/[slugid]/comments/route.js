@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { parseLimit, parsePage } from '../../../../../lib/pagination';
 import { batchQuery } from '../../../../../lib/d1Batch';
 import { getSession } from '../../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../../lib/interactionTarget';
 
 // GET — list comments with replies
 export async function GET(request, { params }) {
@@ -16,11 +17,10 @@ export async function GET(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    // Comments only exist for publicly readable posts. Drafts and trashed posts
-    // answer 404 so a comment id cannot be used to confirm a private post exists.
-    const blog = await db.prepare(
-      "SELECT author_id, secret FROM blogs WHERE id = ? AND status IN ('published','unlisted') AND deleted_at IS NULL"
-    ).bind(slugid).first();
+    // Comments only exist for publicly readable posts. Drafts, trashed posts,
+    // and private-org posts for outsiders answer 404.
+    const session = await getSession().catch(() => null);
+    const blog = await getInteractiveBlog(db, slugid, session?.userId || null);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     // Get top-level comments
@@ -95,7 +95,6 @@ export async function GET(request, { params }) {
     //      content that was never transmitted. Blurring in CSS would be theatre: the
     //      text would still be sitting in the network response.
     if (blog.secret) {
-      const session = await getSession().catch(() => null);
       const viewerId = session?.userId || null;
 
       // The post's team = author + accepted collaborators. Pending/declined invites
@@ -159,11 +158,9 @@ export async function POST(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    // Only live posts take comments (same rule as POST /api/v1/blogs/[id]/comments):
-    // drafts and trashed posts answer 404 like a missing blog.
-    const blog = await db.prepare(
-      "SELECT id, author_id, title, allow_comments, secret FROM blogs WHERE id = ? AND status IN ('published', 'unlisted') AND deleted_at IS NULL"
-    ).bind(slugid).first();
+    // Only live, visible posts take comments. Drafts, trashed posts, and
+    // private-org posts for outsiders answer 404 like a missing blog.
+    const blog = await getInteractiveBlog(db, slugid, session.userId);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
     if (!blog.allow_comments) return NextResponse.json({ error: 'Comments are disabled' }, { status: 403 });
 

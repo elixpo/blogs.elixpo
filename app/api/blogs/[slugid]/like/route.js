@@ -35,7 +35,7 @@ export async function POST(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    const blog = await getInteractiveBlog(db, slugid);
+    const blog = await getInteractiveBlog(db, slugid, session.userId);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     const existing = await db.prepare('SELECT 1 FROM likes WHERE blog_id = ? AND user_id = ?')
