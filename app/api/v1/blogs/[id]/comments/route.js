@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { authorizeApiRequest } from '../../../../../../lib/api/v1/authorize';
 import { recordApiAudit } from '../../../../../../lib/api/v1/operations';
 import { apiError, apiSuccess, requestContext } from '../../../../../../lib/api/v1/responses';
+import { getInteractiveBlog } from '../../../../../../lib/interactionTarget';
 
 export async function GET(request, { params }) {
   const context = requestContext();
@@ -11,7 +12,7 @@ export async function GET(request, { params }) {
   if (authorized.response) return authorized.response;
   const { auth, db, rateHeaders } = authorized;
   const { id } = await params;
-  const blog = await db.prepare("SELECT id, secret, status, author_id FROM blogs WHERE id=? AND status IN ('published','unlisted') AND deleted_at IS NULL").bind(id).first();
+  const blog = await getInteractiveBlog(db, id, auth.userId);
   if (!blog) return apiError(context, 'blog_not_found', 'The blog was not found.', 404, { headers: rateHeaders });
   if (blog.secret) {
     const team = blog.author_id === auth.userId || await db.prepare("SELECT 1 FROM blog_co_authors WHERE blog_id=? AND user_id=? AND status='accepted'").bind(id, auth.userId).first();
@@ -34,7 +35,7 @@ export async function POST(request, { params }) {
   const body = await request.json().catch(() => ({}));
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   if (!content || content.length > 5000) return apiError(context, 'invalid_comment', 'Comment must be 1–5000 characters.', 400, { headers: rateHeaders });
-  const blog = await db.prepare("SELECT id, author_id, title, allow_comments, secret FROM blogs WHERE id=? AND status IN ('published','unlisted') AND deleted_at IS NULL").bind(id).first();
+  const blog = await getInteractiveBlog(db, id, auth.userId);
   if (!blog) return apiError(context, 'blog_not_found', 'The blog was not found.', 404, { headers: rateHeaders });
   if (!blog.allow_comments) return apiError(context, 'comments_disabled', 'Comments are disabled.', 403, { headers: rateHeaders });
   if (body.parentId) {
