@@ -9,6 +9,10 @@ function resumable(value) {
   return progress >= 0.05 && progress < 0.9 ? progress : 0;
 }
 
+function scrollBehavior() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 export default function ReadingResumePrompt({ blogId }) {
   const { user, loading } = useAuth();
   const userId = user?.id;
@@ -48,7 +52,7 @@ export default function ReadingResumePrompt({ blogId }) {
 
   const continueReading = () => {
     const scrollable = document.documentElement.scrollHeight - window.innerHeight;
-    window.scrollTo({ top: Math.max(0, scrollable * progress), behavior: 'smooth' });
+    window.scrollTo({ top: Math.max(0, scrollable * progress), behavior: scrollBehavior() });
     setVisible(false);
   };
 
@@ -61,14 +65,14 @@ export default function ReadingResumePrompt({ blogId }) {
         body: JSON.stringify({ progress: 0, resetResume: true }),
       }).catch(() => {});
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
     setVisible(false);
   };
 
   return (
     <aside className="fixed bottom-5 left-1/2 z-[75] flex w-[calc(100vw-24px)] max-w-[500px] -translate-x-1/2 items-center gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]/95 p-3 shadow-2xl backdrop-blur-xl" role="status" aria-live="polite">
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--accent-subtle)] text-[var(--accent)]">
-        <ion-icon name="book-outline" style={{ fontSize: '18px' }} />
+        <ion-icon name="book-outline" aria-hidden="true" style={{ fontSize: '18px' }} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[12px] font-semibold text-[var(--text-primary)]">Continue where you left off?</p>
