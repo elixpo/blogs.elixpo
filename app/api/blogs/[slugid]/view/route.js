@@ -13,7 +13,7 @@ export async function POST(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
-    const target = await getInteractiveBlog(db, slugid);
+    const target = await getInteractiveBlog(db, slugid, session?.userId || null);
     if (!target) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
