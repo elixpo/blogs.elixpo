@@ -11,12 +11,11 @@ import {
   resolveCloudinaryCloudName,
   revokeCloudinaryToken,
 } from '../../../../../lib/cloudinaryOAuth';
+import { safeRelativeRedirect } from '../../../../../lib/safeRedirect';
 
 function finish(request, result, reference = '') {
   const savedNext = request.cookies.get('cloudinary_oauth_next')?.value || '';
-  const safeNext = savedNext.startsWith('/') && !savedNext.startsWith('//')
-    ? savedNext
-    : '/settings?tab=integrations';
+  const safeNext = safeRelativeRedirect(savedNext) || '/settings?tab=integrations';
   const destination = new URL(safeNext, request.url);
   destination.searchParams.set('cloudinary', result);
   if (reference) destination.searchParams.set('cloudinary_ref', reference);
