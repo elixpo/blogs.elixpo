@@ -78,7 +78,7 @@ export async function GET(request) {
         EXISTS(SELECT 1 FROM reposts WHERE blog_id = b.id) as is_reshared,
         ${COUNTS}
       FROM blogs b
-      WHERE b.author_id = ?
+      WHERE b.author_id = ? AND b.deleted_at IS NULL
     `;
     const params = [session.userId];
 
