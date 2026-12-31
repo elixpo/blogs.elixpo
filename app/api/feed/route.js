@@ -23,6 +23,19 @@ const EXCLUDE_DELETED = " AND b.deleted_at IS NULL";
 const PRIVATE_ORG_JOIN = " LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as";
 const EXCLUDE_PRIVATE_ORG = " AND (o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')";
 const MAX_FEED_CANDIDATES = 200;
+// SQL mirror of filterMuted so LIMIT/OFFSET pages only count unmuted rows
+// (author mutes spare secret posts; tag mutes compare case-insensitively).
+const MUTE_WHERE = ` AND NOT EXISTS (
+  SELECT 1 FROM mutes m
+  WHERE m.user_id = ?
+    AND (
+      (m.target_type = 'author' AND COALESCE(b.secret, 0) = 0 AND m.target_id = b.author_id)
+      OR (m.target_type = 'org' AND substr(COALESCE(b.published_as, ''), 1, 4) = 'org:' AND length(b.published_as) > 4 AND m.target_id = substr(b.published_as, 5))
+      OR (m.target_type = 'tag' AND EXISTS (
+        SELECT 1 FROM blog_tags bt WHERE bt.blog_id = b.id AND LOWER(bt.tag) = LOWER(m.target_id)
+      ))
+    )
+)`;
 
 /**
  * GET /api/feed — personalized feed
@@ -98,10 +111,10 @@ export async function GET(request) {
     if (filterType === 'following') {
       posts = await queryFollowing(db, userId, now, limit, offset);
     } else if (filterType === 'featured') {
-      posts = await queryFeatured(db, now, limit, offset);
-      if (posts.length < limit) posts = backfill(posts, await queryTrending(db, now, limit, offset), limit);
+      posts = await queryFeatured(db, now, limit, offset, userId);
+      if (posts.length < limit) posts = backfill(posts, await queryTrending(db, now, limit, offset, userId), limit);
     } else if (filterTag) {
-      posts = await queryByTag(db, filterTag, now, limit, offset);
+      posts = await queryByTag(db, filterTag, now, limit, offset, userId);
     } else {
       try {
         posts = await queryBlended(db, userId, request.headers, now, limit, offset);
@@ -115,8 +128,8 @@ export async function GET(request) {
     }
 
     posts = await enrichPosts(db, posts, userId);
-    // hasMore reflects the unmuted page: muting removes rows after paging,
-    // so measuring after filterMuted would end pagination early.
+    // SQL-paginated buckets filter mutes before LIMIT/OFFSET; filterMuted still
+    // guards the blended feed, so only measure hasMore on the unmuted rows.
     const hasMore = posts.length === limit;
     posts = await filterMuted(db, userId, posts);
 
@@ -148,12 +161,12 @@ async function queryFollowing(db, userId, now, limit, offset) {
           WHERE status = 'accepted'
             AND user_id IN (SELECT following_id FROM follows WHERE follower_id = ? AND following_type = 'user')
         )
-      )
+      )${MUTE_WHERE}
     ORDER BY
       ROW_NUMBER() OVER (PARTITION BY b.author_id ORDER BY b.published_at DESC, b.id DESC),
       b.published_at DESC
     LIMIT ? OFFSET ?
-  `).bind(cutoff, userId, userId, userId, limit, offset).all();
+  `).bind(cutoff, userId, userId, userId, userId, limit, offset).all();
   return result?.results || [];
 }
 
@@ -199,12 +212,12 @@ async function queryInterests(db, userId, now, limit) {
 }
 
 // ─── Bucket C: Trending ──────────────────────────────────────────────
-async function queryTrending(db, now, limit, offset) {
+async function queryTrending(db, now, limit, offset, userId = null) {
   const cutoff = now - 14 * 86400;
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b${PRIVATE_ORG_JOIN}
-    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?
+    WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?${userId ? MUTE_WHERE : ''}
     ORDER BY
       ROW_NUMBER() OVER (
         PARTITION BY b.author_id
@@ -214,22 +227,22 @@ async function queryTrending(db, now, limit, offset) {
       b.view_count DESC,
       b.published_at DESC
     LIMIT ? OFFSET ?
-  `).bind(cutoff, limit, offset).all();
+  `).bind(...(userId ? [cutoff, userId, limit, offset] : [cutoff, limit, offset])).all();
   return result?.results || [];
 }
 
 // ─── Featured: editorial / staff-org picks (newest first) ────────────
-async function queryFeatured(db, now, limit, offset) {
+async function queryFeatured(db, now, limit, offset, userId = null) {
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b${PRIVATE_ORG_JOIN}
     WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG}
-      AND b.published_as = ?
+      AND b.published_as = ?${userId ? MUTE_WHERE : ''}
     ORDER BY
       ROW_NUMBER() OVER (PARTITION BY b.author_id ORDER BY b.published_at DESC, b.id DESC),
       b.published_at DESC
     LIMIT ? OFFSET ?
-  `).bind(`org:${STAFF_ORG_ID}`, limit, offset).all();
+  `).bind(...(userId ? [`org:${STAFF_ORG_ID}`, userId, limit, offset] : [`org:${STAFF_ORG_ID}`, limit, offset])).all();
   return result?.results || [];
 }
 
@@ -244,16 +257,16 @@ function backfill(base, extra, limit) {
 }
 
 // ─── Tag-filtered ────────────────────────────────────────────────────
-async function queryByTag(db, tag, now, limit, offset) {
+async function queryByTag(db, tag, now, limit, offset, userId = null) {
   const cutoff = now - 30 * 86400;
   const result = await db.prepare(`
     SELECT ${BLOG_FIELDS}
     FROM blogs b${PRIVATE_ORG_JOIN}
     WHERE b.status = 'published'${EXCLUDE_TEST}${EXCLUDE_DELETED}${EXCLUDE_PRIVATE_ORG} AND b.published_at > ?
-      AND b.id IN (SELECT blog_id FROM blog_tags WHERE LOWER(tag) = LOWER(?))
+      AND b.id IN (SELECT blog_id FROM blog_tags WHERE LOWER(tag) = LOWER(?))${userId ? MUTE_WHERE : ''}
     ORDER BY b.published_at DESC
     LIMIT ? OFFSET ?
-  `).bind(cutoff, tag, limit, offset).all();
+  `).bind(...(userId ? [cutoff, tag, userId, limit, offset] : [cutoff, tag, limit, offset])).all();
   return result?.results || [];
 }
 
