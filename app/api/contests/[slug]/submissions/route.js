@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
 import { getDB } from '../../../../../lib/cloudflare';
 import {
+  CONTEST_PUBLIC_SUBMISSION_WHERE,
   CONTEST_SUBMISSION_SELECT,
   checkContestEligibility,
   canJudgeContest,
@@ -28,8 +29,9 @@ export async function GET(request, { params }) {
     if (!contest || contest.status === 'draft') return NextResponse.json({ error: 'Contest not found' }, { status: 404 });
     const role = await contestRole(db, contest, session?.userId);
     if (includeSnapshot && !canJudgeContest(role)) return NextResponse.json({ error: 'Judge access is required' }, { status: 403 });
+    const visibilityFilter = canJudgeContest(role) ? '' : ` AND ${CONTEST_PUBLIC_SUBMISSION_WHERE}`;
     const rows = await db.prepare(`${CONTEST_SUBMISSION_SELECT}
-      WHERE s.contest_id = ? AND s.withdrawn_at IS NULL
+      WHERE s.contest_id = ? AND s.withdrawn_at IS NULL${visibilityFilter}
       ORDER BY CASE a.placement WHEN 'winner' THEN 0 WHEN 'runner-up' THEN 1 WHEN 'honorable-mention' THEN 2 ELSE 3 END,
         a.position ASC, s.submitted_at DESC
     `).bind(contest.id).all();
@@ -53,9 +55,13 @@ export async function POST(request, { params }) {
     if (!contest || contestState(contest) !== 'live') return NextResponse.json({ error: 'This contest is not accepting submissions' }, { status: 409 });
     const eligibilityError = await checkContestEligibility(db, contest, session.userId);
     if (eligibilityError) return NextResponse.json({ error: eligibilityError }, { status: 403 });
-    const blog = await db.prepare(`SELECT * FROM blogs WHERE (id = ? OR slugid = ?) AND author_id = ?
-      AND status = 'published' AND secret = 0 AND deleted_at IS NULL LIMIT 1`).bind(input.blogId, input.blogId, session.userId).first();
-    if (!blog) return NextResponse.json({ error: 'An owned public published blog was not found' }, { status: 404 });
+    const blog = await db.prepare(`SELECT b.*, o.id AS org_id, o.visibility AS org_visibility
+      FROM blogs b LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+      WHERE (b.id = ? OR b.slugid = ?) AND b.author_id = ?
+      AND b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL LIMIT 1`).bind(input.blogId, input.blogId, session.userId).first();
+    const privateOrg = blog?.published_as?.startsWith('org:') && !blog.org_id;
+    const hiddenOrg = blog?.published_as?.startsWith('org:') && String(blog.org_visibility || 'public').toLowerCase() === 'private';
+    if (!blog || privateOrg || hiddenOrg) return NextResponse.json({ error: 'An owned public published blog was not found' }, { status: 404 });
     const targets = parseJson(contest.allowed_targets, ['personal']);
     if (targets.length && !targets.includes(blog.published_as || 'personal')) return NextResponse.json({ error: 'This publication target is not eligible for the contest' }, { status: 400 });
     const tagRows = await db.prepare('SELECT tag FROM blog_tags WHERE blog_id = ?').bind(blog.id).all();

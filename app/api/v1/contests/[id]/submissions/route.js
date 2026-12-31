@@ -5,7 +5,7 @@ import { authorizeApiRequest } from '../../../../../../lib/api/v1/authorize';
 import { recordApiAudit } from '../../../../../../lib/api/v1/operations';
 import { apiError, apiSuccess, requestContext } from '../../../../../../lib/api/v1/responses';
 import {
-  CONTEST_SUBMISSION_SELECT, canJudgeContest, checkContestEligibility, contestRole, contestState, getContest,
+  CONTEST_PUBLIC_SUBMISSION_WHERE, CONTEST_SUBMISSION_SELECT, canJudgeContest, checkContestEligibility, contestRole, contestState, getContest,
   parseJson, recordContestAudit, serializeSubmission, submissionSnapshot,
 } from '../../../../../../lib/contests';
 
@@ -21,7 +21,8 @@ export async function GET(request, { params }) {
     const role = await contestRole(db, contest, auth.userId);
     if (!contest || contest.status === 'draft') return apiError(context, 'contest_not_found', 'The contest was not found.', 404, { headers: rateHeaders });
     if (includeSnapshot && !canJudgeContest(role)) return apiError(context, 'judge_required', 'Judge access is required for snapshots.', 403, { headers: rateHeaders });
-    const rows = await db.prepare(`${CONTEST_SUBMISSION_SELECT} WHERE s.contest_id = ? AND s.withdrawn_at IS NULL ORDER BY s.submitted_at DESC`).bind(contest.id).all();
+    const visibilityFilter = canJudgeContest(role) ? '' : ` AND ${CONTEST_PUBLIC_SUBMISSION_WHERE}`;
+    const rows = await db.prepare(`${CONTEST_SUBMISSION_SELECT} WHERE s.contest_id = ? AND s.withdrawn_at IS NULL${visibilityFilter} ORDER BY s.submitted_at DESC`).bind(contest.id).all();
     return apiSuccess(context, (rows?.results || []).map((row) => serializeSubmission(row, { includeSnapshot })), { headers: rateHeaders });
   } catch { return apiError(context, 'internal_error', 'Submissions could not be listed.', 500, { headers: rateHeaders }); }
 }
@@ -39,8 +40,12 @@ export async function POST(request, { params }) {
     if (!contest || contestState(contest) !== 'live') return apiError(context, 'submissions_closed', 'This contest is not accepting submissions.', 409, { headers: rateHeaders });
     const eligibilityError = await checkContestEligibility(db, contest, auth.userId);
     if (eligibilityError) return apiError(context, 'author_ineligible', eligibilityError, 403, { headers: rateHeaders });
-    const blog = await db.prepare(`SELECT * FROM blogs WHERE (id = ? OR slugid = ?) AND author_id = ? AND status = 'published' AND secret = 0 AND deleted_at IS NULL LIMIT 1`).bind(input.blogId, input.blogId, auth.userId).first();
-    if (!blog) return apiError(context, 'blog_not_found', 'An owned public published blog was not found.', 404, { headers: rateHeaders });
+    const blog = await db.prepare(`SELECT b.*, o.id AS org_id, o.visibility AS org_visibility
+      FROM blogs b LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+      WHERE (b.id = ? OR b.slugid = ?) AND b.author_id = ? AND b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL LIMIT 1`).bind(input.blogId, input.blogId, auth.userId).first();
+    const privateOrg = blog?.published_as?.startsWith('org:') && !blog.org_id;
+    const hiddenOrg = blog?.published_as?.startsWith('org:') && String(blog.org_visibility || 'public').toLowerCase() === 'private';
+    if (!blog || privateOrg || hiddenOrg) return apiError(context, 'blog_not_found', 'An owned public published blog was not found.', 404, { headers: rateHeaders });
     const targets = parseJson(contest.allowed_targets, ['personal']);
     if (targets.length && !targets.includes(blog.published_as || 'personal')) return apiError(context, 'target_ineligible', 'The blog publication target is not eligible.', 400, { headers: rateHeaders });
     const tagRows = await db.prepare('SELECT tag FROM blog_tags WHERE blog_id = ?').bind(blog.id).all();
