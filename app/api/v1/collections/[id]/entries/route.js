@@ -44,9 +44,19 @@ export async function POST(request, { params }) {
     const blog = await db.prepare(`
       SELECT b.id, b.author_id, b.status, b.secret, b.deleted_at,
         COALESCE(cp.allow_public_curation, 1) AS allow_public_curation
-      FROM blogs b LEFT JOIN curation_preferences cp ON cp.user_id = b.author_id
-      WHERE b.id = ? OR b.slugid = ? LIMIT 1
-    `).bind(input.blogId, input.blogId).first();
+      FROM blogs b
+      LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
+      LEFT JOIN curation_preferences cp ON cp.user_id = b.author_id
+      WHERE (b.id = ? OR b.slugid = ?)
+        AND (
+          b.published_as IS NULL OR b.published_as = 'personal'
+          OR o.id IS NULL
+          OR LOWER(COALESCE(o.visibility, 'public')) != 'private'
+          OR o.owner_id = ?
+          OR EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id = ?)
+        )
+      LIMIT 1
+    `).bind(input.blogId, input.blogId, auth.userId, auth.userId).first();
     if (!blog || blog.status !== 'published' || blog.secret || blog.deleted_at) return apiError(context, 'blog_not_found', 'An accessible public blog was not found.', 404, { headers: rateHeaders });
     if (!blog.allow_public_curation && blog.author_id !== auth.userId) return apiError(context, 'curation_forbidden', 'The author does not allow third-party curation.', 403, { headers: rateHeaders });
     const last = await db.prepare('SELECT COALESCE(MAX(position), -1) AS position FROM curated_collection_entries WHERE collection_id = ?').bind(id).first();

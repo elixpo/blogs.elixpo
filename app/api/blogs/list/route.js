@@ -45,8 +45,10 @@ export async function GET(request) {
           r.created_at as reshared_at, ${COUNTS}
         FROM reposts r
         JOIN blogs b ON b.id = r.blog_id AND b.status = 'published' AND b.deleted_at IS NULL
+        LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
         JOIN users u ON u.id = b.author_id
         WHERE r.user_id = ?
+          AND (b.published_as IS NULL OR b.published_as = 'personal' OR o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')
         ORDER BY r.created_at DESC LIMIT 50
       `).bind(session.userId).all();
       return NextResponse.json({ blogs: stripSecretAuthors(rows?.results) });
