@@ -50,9 +50,21 @@ export async function POST(request, { params }) {
     if (missing.length) return apiError(context, 'topics_missing', `Missing required topics: ${missing.join(', ')}`, 400, { headers: rateHeaders });
     const count = await db.prepare('SELECT COUNT(*) AS count FROM contest_submissions WHERE contest_id = ? AND author_id = ? AND withdrawn_at IS NULL').bind(contest.id, auth.userId).first();
     if (Number(count?.count || 0) >= Number(contest.per_author_limit || 1)) return apiError(context, 'submission_limit', 'Submission limit reached.', 409, { headers: rateHeaders });
-    const snapshot = submissionSnapshot(blog, tags), submissionId = crypto.randomUUID();
-    await db.prepare(`INSERT INTO contest_submissions (id, contest_id, blog_id, author_id, snapshot_content, snapshot_metadata, blog_updated_at, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())`)
-      .bind(submissionId, contest.id, blog.id, auth.userId, snapshot.content, snapshot.metadata, blog.updated_at).run();
+    const snapshot = submissionSnapshot(blog, tags), newSubmissionId = crypto.randomUUID();
+    const written = await db.prepare(`INSERT INTO contest_submissions (id, contest_id, blog_id, author_id, snapshot_content, snapshot_metadata, blog_updated_at, submitted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())
+      ON CONFLICT(contest_id, blog_id) DO UPDATE SET
+        author_id = excluded.author_id,
+        snapshot_content = excluded.snapshot_content,
+        snapshot_metadata = excluded.snapshot_metadata,
+        blog_updated_at = excluded.blog_updated_at,
+        submitted_at = unixepoch(),
+        withdrawn_at = NULL
+      WHERE contest_submissions.withdrawn_at IS NOT NULL`)
+      .bind(newSubmissionId, contest.id, blog.id, auth.userId, snapshot.content, snapshot.metadata, blog.updated_at).run();
+    if (!written?.meta?.changes) return apiError(context, 'already_submitted', 'This blog is already submitted.', 409, { headers: rateHeaders });
+    const saved = await db.prepare('SELECT id FROM contest_submissions WHERE contest_id = ? AND blog_id = ?').bind(contest.id, blog.id).first();
+    const submissionId = saved?.id || newSubmissionId;
     await recordContestAudit(db, { contestId: contest.id, actorId: auth.userId, action: 'submission.created', targetId: submissionId, metadata: { blogId: blog.id } });
     await recordApiAudit(db, { requestId: context.requestId, userId: auth.userId, clientId: auth.clientId, action: 'contests.submissions.create', resourceType: 'contest_submission', resourceId: submissionId });
     return apiSuccess(context, { id: submissionId, contestId: contest.id, blogId: blog.id, frozenAt: blog.updated_at }, { status: 201, headers: rateHeaders });

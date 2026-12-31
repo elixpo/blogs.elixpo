@@ -68,12 +68,24 @@ export async function POST(request, { params }) {
       WHERE contest_id = ? AND author_id = ? AND withdrawn_at IS NULL`).bind(contest.id, session.userId).first();
     if (Number(count?.count || 0) >= Number(contest.per_author_limit || 1)) return NextResponse.json({ error: 'Submission limit reached' }, { status: 409 });
     const snapshot = submissionSnapshot(blog, tags);
-    const id = crypto.randomUUID();
-    await db.prepare(`INSERT INTO contest_submissions
+    const newId = crypto.randomUUID();
+    const written = await db.prepare(`INSERT INTO contest_submissions
       (id, contest_id, blog_id, author_id, snapshot_content, snapshot_metadata, blog_updated_at, submitted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())`).bind(
-      id, contest.id, blog.id, session.userId, snapshot.content, snapshot.metadata, blog.updated_at,
+      VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())
+      ON CONFLICT(contest_id, blog_id) DO UPDATE SET
+        author_id = excluded.author_id,
+        snapshot_content = excluded.snapshot_content,
+        snapshot_metadata = excluded.snapshot_metadata,
+        blog_updated_at = excluded.blog_updated_at,
+        submitted_at = unixepoch(),
+        withdrawn_at = NULL
+      WHERE contest_submissions.withdrawn_at IS NOT NULL`).bind(
+      newId, contest.id, blog.id, session.userId, snapshot.content, snapshot.metadata, blog.updated_at,
     ).run();
+    if (!written?.meta?.changes) return NextResponse.json({ error: 'This blog is already submitted' }, { status: 409 });
+    const saved = await db.prepare('SELECT id FROM contest_submissions WHERE contest_id = ? AND blog_id = ?')
+      .bind(contest.id, blog.id).first();
+    const id = saved?.id || newId;
     await recordContestAudit(db, { contestId: contest.id, actorId: session.userId, action: 'submission.created', targetId: id, metadata: { blogId: blog.id, blogUpdatedAt: blog.updated_at } });
     if (contest.organizer_id !== session.userId) await notify(db, {
       userId: contest.organizer_id, type: 'contest_submission', actorId: session.userId,
