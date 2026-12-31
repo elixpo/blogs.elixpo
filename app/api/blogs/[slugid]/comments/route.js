@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { parseLimit, parsePage } from '../../../../../lib/pagination';
+import { batchQuery } from '../../../../../lib/d1Batch';
 import { getSession } from '../../../../../lib/auth';
 
 // GET — list comments with replies
@@ -64,14 +65,15 @@ export async function GET(request, { params }) {
       if (allIds.length) {
         // Guard: degrade gracefully if comment_mentions isn't migrated yet.
         try {
-          const mp = allIds.map(() => '?').join(',');
-          const mres = await db.prepare(`
-            SELECT cm.comment_id, u.username
-            FROM comment_mentions cm JOIN users u ON u.id = cm.user_id
-            WHERE cm.comment_id IN (${mp})
-          `).bind(...allIds).all();
+          const rows = await batchQuery(
+            db,
+            `SELECT cm.comment_id, u.username
+             FROM comment_mentions cm JOIN users u ON u.id = cm.user_id
+             WHERE cm.comment_id IN`,
+            allIds,
+          );
           const byComment = {};
-          for (const row of (mres?.results || [])) (byComment[row.comment_id] ||= []).push(row.username);
+          for (const row of rows) (byComment[row.comment_id] ||= []).push(row.username);
           for (const c of comments) {
             c.mentions = byComment[c.id] || [];
             for (const r of c.replies) r.mentions = byComment[r.id] || [];
