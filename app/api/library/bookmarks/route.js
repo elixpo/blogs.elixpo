@@ -66,7 +66,7 @@ export async function POST(request) {
     const { getDB } = await import('../../../../lib/cloudflare');
     const db = getDB();
 
-    const blog = await getInteractiveBlog(db, blogId);
+    const blog = await getInteractiveBlog(db, blogId, session.userId);
     if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
     if (collectionId) {
       const collection = await db.prepare('SELECT 1 AS found FROM bookmark_collections WHERE id = ? AND user_id = ?').bind(collectionId, session.userId).first();

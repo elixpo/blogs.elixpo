@@ -563,7 +563,6 @@ test("remaining single-route SQL guards are present on trashed-blog checks", asy
         "app/api/analytics/event/route.js",
         "app/api/cron/weekly-digest/route.js",
         "app/api/stats/overview/route.js",
-        "app/api/v1/blogs/[id]/comments/route.js",
     ];
     for (const file of files) {
         const text = await source(file);
@@ -590,13 +589,15 @@ test("remaining single-route SQL guards are present on trashed-blog checks", asy
         "app/api/v1/blogs/[id]/comments/route.js",
     );
     assert.equal(
-        (
-            commentsRoute.match(
-                /status IN \('published','unlisted'\) AND deleted_at IS NULL/g,
-            ) || []
-        ).length,
+        (commentsRoute.match(/getInteractiveBlog\(/g) || []).length,
         2,
-        "both v1 comments blog checks must exclude trashed blogs",
+        "both v1 comments blog checks must go through the shared interactive-blog guard",
+    );
+    const interactionTarget = await source("lib/interactionTarget.js");
+    assert.match(
+        interactionTarget,
+        /status IN \('published', 'unlisted'\)\s+AND b\.deleted_at IS NULL/,
+        "the shared interactive-blog guard must exclude trashed blogs",
     );
 
     const resolveRoute = await source("app/api/resolve/route.js");
