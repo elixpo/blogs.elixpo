@@ -2,6 +2,7 @@
 
 import { createReactBlockSpec } from '@blocknote/react';
 import { useEffect, useState } from 'react';
+import { scrollBehavior } from '../../../lib/scrollBehavior';
 
 function TocView({ editor }) {
   const headings = editor.document.filter(
@@ -40,7 +41,7 @@ function TocView({ editor }) {
 
   const goTo = (id) => {
     const el = document.querySelector(`[data-id="${id}"]`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el) el.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     else editor.setTextCursorPosition?.(id);
   };
 

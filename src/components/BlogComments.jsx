@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import MentionTextarea, { renderMentions } from './MentionTextarea';
 import { generatePixelAvatar } from '../utils/pixelAvatar';
+import { scrollBehavior } from '../lib/scrollBehavior';
 
 function timeAgo(ts) {
   if (!ts) return '';
@@ -117,7 +118,7 @@ export default function BlogComments({ blogId, blogAuthorId }) {
     const id = m[1];
     const el = document.getElementById(`comment-${id}`);
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
     setHighlighted(id);
     const t = setTimeout(() => setHighlighted(null), 2600);
     return () => clearTimeout(t);
