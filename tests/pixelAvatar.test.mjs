@@ -2,40 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SaxesParser } from 'saxes';
 import * as pixelAvatar from '../src/utils/pixelAvatar.js';
-import {
-  hashSeed,
-  generatePixelAvatar,
-  generateProfileBanner,
-  generateBlogBanner,
-  generateBlogThumbnail,
-  generatePixelAvatarAesthetic,
-  generateProfileBannerAesthetic,
-  generateBlogBannerAesthetic,
-  generateBlogThumbnailAesthetic,
-  generatePixelAvatarClassic,
-  generateProfileBannerClassic,
-  generateBlogBannerClassic,
-  generateBlogThumbnailClassic,
-  BRUTALIST_PALETTES,
-  AESTHETIC_PALETTES,
-  CLASSIC_PALETTES,
-} from '../src/utils/pixelAvatar.js';
 
 const PREFIX = 'data:image/svg+xml;base64,';
 
 const GENERATORS = [
-  ['generatePixelAvatar', generatePixelAvatar],
-  ['generateProfileBanner', generateProfileBanner],
-  ['generateBlogBanner', generateBlogBanner],
-  ['generateBlogThumbnail', generateBlogThumbnail],
-  ['generatePixelAvatarAesthetic', generatePixelAvatarAesthetic],
-  ['generateProfileBannerAesthetic', generateProfileBannerAesthetic],
-  ['generateBlogBannerAesthetic', generateBlogBannerAesthetic],
-  ['generateBlogThumbnailAesthetic', generateBlogThumbnailAesthetic],
-  ['generatePixelAvatarClassic', generatePixelAvatarClassic],
-  ['generateProfileBannerClassic', generateProfileBannerClassic],
-  ['generateBlogBannerClassic', generateBlogBannerClassic],
-  ['generateBlogThumbnailClassic', generateBlogThumbnailClassic],
+  ['generatePixelAvatar', pixelAvatar.generatePixelAvatar],
+  ['generateProfileBanner', pixelAvatar.generateProfileBanner],
+  ['generateBlogBanner', pixelAvatar.generateBlogBanner],
+  ['generateBlogThumbnail', pixelAvatar.generateBlogThumbnail],
+  ['generatePixelAvatarAesthetic', pixelAvatar.generatePixelAvatarAesthetic],
+  ['generateProfileBannerAesthetic', pixelAvatar.generateProfileBannerAesthetic],
+  ['generateBlogBannerAesthetic', pixelAvatar.generateBlogBannerAesthetic],
+  ['generateBlogThumbnailAesthetic', pixelAvatar.generateBlogThumbnailAesthetic],
+  ['generatePixelAvatarClassic', pixelAvatar.generatePixelAvatarClassic],
+  ['generateProfileBannerClassic', pixelAvatar.generateProfileBannerClassic],
+  ['generateBlogBannerClassic', pixelAvatar.generateBlogBannerClassic],
+  ['generateBlogThumbnailClassic', pixelAvatar.generateBlogThumbnailClassic],
 ];
 
 const SEEDS = ['alice', 'bob', 'charlie', 'user-1', 'user-2'];
@@ -51,6 +33,7 @@ function decodeSvg(dataUrl) {
 function assertWellFormedSvg(svg) {
   assert.ok(svg.startsWith('<svg'), `expected SVG to start with <svg, got ${svg.slice(0, 20)}`);
   assert.ok(svg.endsWith('</svg>'), `expected SVG to end with </svg>, got ${svg.slice(-20)}`);
+  assert.match(svg, /^<svg[^>]*\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   const rootTags = [];
   assert.doesNotThrow(() => {
     const parser = new SaxesParser();
@@ -99,37 +82,37 @@ test('hashSeed never returns a negative number', () => {
     '😀🎨✨'.repeat(200), '\u0000\u0001\u007f\uFFFF', 'ΣΟΦΟΣ', '测试种子',
   ];
   for (const seed of seeds) {
-    const h = hashSeed(seed);
+    const h = pixelAvatar.hashSeed(seed);
     assert.ok(Number.isInteger(h) && h >= 0, `hashSeed(${JSON.stringify(seed)}) returned ${h}`);
   }
 });
 
 test('hashSeed treats empty or missing seeds like "default"', () => {
-  const fallback = hashSeed('default');
+  const fallback = pixelAvatar.hashSeed('default');
   for (const seed of [undefined, null, '', false, 0]) {
-    assert.equal(hashSeed(seed), fallback, `expected seed ${String(seed)} to fall back to "default"`);
+    assert.equal(pixelAvatar.hashSeed(seed), fallback, `expected seed ${String(seed)} to fall back to "default"`);
   }
 });
 
 function differentTintSeed(seed, paletteLength) {
-  const baseIndex = hashSeed(seed) % paletteLength;
+  const baseIndex = pixelAvatar.hashSeed(seed) % paletteLength;
   for (let i = 0; i < 1000; i++) {
     const candidate = `tint-${i}`;
-    if (hashSeed(candidate) % paletteLength !== baseIndex) return candidate;
+    if (pixelAvatar.hashSeed(candidate) % paletteLength !== baseIndex) return candidate;
   }
   throw new Error('could not find a tint seed with a different palette index');
 }
 
 for (const [name, generateBanner, palettes] of [
-  ['generateProfileBanner', generateProfileBanner, BRUTALIST_PALETTES],
-  ['generateProfileBannerAesthetic', generateProfileBannerAesthetic, AESTHETIC_PALETTES],
-  ['generateProfileBannerClassic', generateProfileBannerClassic, CLASSIC_PALETTES],
+  ['generateProfileBanner', pixelAvatar.generateProfileBanner, pixelAvatar.BRUTALIST_PALETTES],
+  ['generateProfileBannerAesthetic', pixelAvatar.generateProfileBannerAesthetic, pixelAvatar.AESTHETIC_PALETTES],
+  ['generateProfileBannerClassic', pixelAvatar.generateProfileBannerClassic, pixelAvatar.CLASSIC_PALETTES],
 ]) {
   test(`${name} tintSeed changes the palette`, () => {
     const seed = 'profile-seed';
     const tintSeed = differentTintSeed(seed, palettes.length);
-    const basePalette = palettes[hashSeed(seed) % palettes.length];
-    const tintPalette = palettes[hashSeed(tintSeed) % palettes.length];
+    const basePalette = palettes[pixelAvatar.hashSeed(seed) % palettes.length];
+    const tintPalette = palettes[pixelAvatar.hashSeed(tintSeed) % palettes.length];
     assert.notDeepEqual(basePalette, tintPalette);
 
     const defaultSvg = decodeSvg(generateBanner(seed));
@@ -141,5 +124,52 @@ for (const [name, generateBanner, palettes] of [
     assertWellFormedSvg(tintedSvg);
     assert.notEqual(tintedSvg, defaultSvg, 'changing tintSeed must change the rendered banner');
     for (const color of tintPalette) assert.ok(tintedSvg.includes(color), `expected tinted palette color ${color}`);
+  });
+}
+
+for (const [name, generateBanner] of [
+  ['generateProfileBanner', pixelAvatar.generateProfileBanner],
+  ['generateProfileBannerAesthetic', pixelAvatar.generateProfileBannerAesthetic],
+  ['generateProfileBannerClassic', pixelAvatar.generateProfileBannerClassic],
+]) {
+  test(`${name} is deterministic for the same (seed, tintSeed)`, () => {
+    const seed = 'profile-seed';
+    const tintSeed = 'tint-42';
+    const first = generateBanner(seed, tintSeed);
+    const second = generateBanner(seed, tintSeed);
+    assert.equal(first, second, `${name} must be deterministic for same (seed, tintSeed)`);
+    const svg = decodeSvg(first);
+    assertWellFormedSvg(svg);
+  });
+}
+
+for (const [name, generateBanner, palettes] of [
+  ['generateProfileBanner', pixelAvatar.generateProfileBanner, pixelAvatar.BRUTALIST_PALETTES],
+  ['generateProfileBannerAesthetic', pixelAvatar.generateProfileBannerAesthetic, pixelAvatar.AESTHETIC_PALETTES],
+  ['generateProfileBannerClassic', pixelAvatar.generateProfileBannerClassic, pixelAvatar.CLASSIC_PALETTES],
+]) {
+  test(`${name} different tint seeds produce different banners`, () => {
+    const seed = 'profile-seed';
+    const paletteLength = palettes.length;
+    const baseIndex = pixelAvatar.hashSeed(seed) % paletteLength;
+    const used = new Set([baseIndex]);
+    const tints = [];
+    for (let i = 0; i < 1000 && tints.length < 2; i++) {
+      const candidate = `tint-${i}`;
+      const index = pixelAvatar.hashSeed(candidate) % paletteLength;
+      if (used.has(index)) continue;
+      used.add(index);
+      tints.push(candidate);
+    }
+    assert.equal(tints.length, 2, `found two distinct tint seeds for ${name}`);
+    const a = decodeSvg(generateBanner(seed, tints[0]));
+    const b = decodeSvg(generateBanner(seed, tints[1]));
+    assertWellFormedSvg(a);
+    assertWellFormedSvg(b);
+    assert.notEqual(
+      a,
+      b,
+      `${name} produced identical output for tint seeds "${tints[0]}" and "${tints[1]}"`,
+    );
   });
 }
