@@ -7,7 +7,9 @@ import ContestMarkdown from '../../../src/components/contests/ContestMarkdown';
 import { getSession } from '../../../lib/auth';
 import { getDB } from '../../../lib/cloudflare';
 import {
+  CONTEST_PUBLIC_SUBMISSION_WHERE,
   CONTEST_SUBMISSION_SELECT,
+  canJudgeContest,
   contestRole,
   getContest,
   serializeContest,
@@ -49,8 +51,9 @@ export default async function ContestPage({ params, searchParams }) {
   if (!contestRow) notFound();
   const role = await contestRole(db, contestRow, session?.userId);
   if (contestRow.status === 'draft' && !role) notFound();
+  const visibilityFilter = canJudgeContest(role) ? '' : ` AND ${CONTEST_PUBLIC_SUBMISSION_WHERE}`;
   const [submissionRows, memberRows] = await Promise.all([
-    db.prepare(`${CONTEST_SUBMISSION_SELECT} WHERE s.contest_id = ? AND s.withdrawn_at IS NULL
+    db.prepare(`${CONTEST_SUBMISSION_SELECT} WHERE s.contest_id = ? AND s.withdrawn_at IS NULL${visibilityFilter}
       ORDER BY CASE a.placement WHEN 'winner' THEN 0 WHEN 'runner-up' THEN 1 WHEN 'honorable-mention' THEN 2 ELSE 3 END,
       a.position, s.submitted_at DESC`).bind(contestRow.id).all(),
     role ? db.prepare(`SELECT cm.user_id, cm.role, u.username, u.display_name
