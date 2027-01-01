@@ -1,18 +1,15 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../../lib/interactionTarget';
 
 // Author + accepted co-authors can't repost their own blog.
-async function isOwnBlog(db, blogId, userId) {
-  const blog = await db.prepare(
-    "SELECT author_id FROM blogs WHERE id = ? AND status IN ('published','unlisted') AND deleted_at IS NULL"
-  ).bind(blogId).first();
-  if (!blog) return { notFound: true };
-  if (blog.author_id === userId) return { own: true };
+async function isOwnBlog(db, blog, userId) {
+  if (blog.author_id === userId) return true;
   const co = await db.prepare(
     "SELECT 1 FROM blog_co_authors WHERE blog_id = ? AND user_id = ? AND status = 'accepted'"
-  ).bind(blogId, userId).first();
-  return { own: !!co };
+  ).bind(blog.id, userId).first();
+  return !!co;
 }
 
 // GET — { count, reposted }
@@ -22,15 +19,15 @@ export async function GET(request, { params }) {
   try {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
+    const blog = await getInteractiveBlog(db, slugid, session?.userId || null);
+    if (!blog) return NextResponse.json({ count: 0, reposted: false });
     const countRow = await db.prepare(
-      `SELECT COUNT(*) AS c FROM reposts r JOIN blogs b ON b.id = r.blog_id
-       WHERE r.blog_id = ? AND b.status IN ('published','unlisted') AND b.deleted_at IS NULL`
+      'SELECT COUNT(*) AS c FROM reposts WHERE blog_id = ?'
     ).bind(slugid).first();
     let reposted = false;
     if (session?.userId) {
       const row = await db.prepare(
-        `SELECT 1 FROM reposts r JOIN blogs b ON b.id = r.blog_id
-         WHERE r.blog_id = ? AND r.user_id = ? AND b.status IN ('published','unlisted') AND b.deleted_at IS NULL`
+        'SELECT 1 FROM reposts WHERE blog_id = ? AND user_id = ?'
       ).bind(slugid, session.userId).first();
       reposted = !!row;
     }
@@ -48,9 +45,9 @@ export async function POST(request, { params }) {
   try {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
-    const own = await isOwnBlog(db, slugid, session.userId);
-    if (own.notFound) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
-    if (own.own) return NextResponse.json({ error: "You can't repost your own blog" }, { status: 400 });
+    const blog = await getInteractiveBlog(db, slugid, session.userId);
+    if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
+    if (await isOwnBlog(db, blog, session.userId)) return NextResponse.json({ error: "You can't repost your own blog" }, { status: 400 });
     const wasNew = await db.prepare('SELECT 1 FROM reposts WHERE user_id = ? AND blog_id = ?').bind(session.userId, slugid).first();
     await db.prepare('INSERT OR IGNORE INTO reposts (user_id, blog_id) VALUES (?, ?)').bind(session.userId, slugid).run();
     const countRow = await db.prepare('SELECT COUNT(*) AS c FROM reposts WHERE blog_id = ?').bind(slugid).first();
