@@ -37,15 +37,16 @@ export function markdownToBlocks(markdown) {
     const line = lines[index];
     const trimmed = line.trim();
     if (!trimmed) { flush(); continue; }
-    const fence = trimmed.match(/^```([\w+-]*)/);
+    const fence = trimmed.match(/^(`{3,})([\w+-]*)/);
     if (fence) {
       flush();
       const code = [];
       index += 1;
-      while (index < lines.length && !/^```/.test(lines[index].trim())) code.push(lines[index++]);
-      blocks.push(fence[1].toLowerCase() === 'mermaid'
+      const closingFence = new RegExp('^`{' + fence[1].length + ',}[ \\t]*$');
+      while (index < lines.length && !closingFence.test(lines[index].trim())) code.push(lines[index++]);
+      blocks.push(fence[2].toLowerCase() === 'mermaid'
         ? { type: 'mermaidBlock', props: { diagram: code.join('\n') } }
-        : { type: 'codeBlock', props: { language: fence[1].toLowerCase() }, content: text(code.join('\n')) });
+        : { type: 'codeBlock', props: { language: fence[2].toLowerCase() }, content: text(code.join('\n')) });
       continue;
     }
     const heading = trimmed.match(/^(#{1,3})\s+(.+)/);
@@ -99,6 +100,13 @@ function inlineMarkdown(block) {
   }).join('');
 }
 
+function fencedMarkdown(value, language) {
+  let length = 3;
+  for (const match of value.matchAll(/`+/g)) length = Math.max(length, match[0].length + 1);
+  const fence = '`'.repeat(length);
+  return `${fence}${language}\n${value}\n${fence}`;
+}
+
 export function blocksToMarkdown(blocks) {
   return (blocks || []).map((block) => {
     const value = inlineMarkdown(block);
@@ -107,8 +115,8 @@ export function blocksToMarkdown(blocks) {
     if (block.type === 'bulletListItem') return `- ${value}`;
     if (block.type === 'numberedListItem') return `1. ${value}`;
     if (block.type === 'quote') return `> ${value}`;
-    if (block.type === 'codeBlock') return `\`\`\`${block.props?.language || ''}\n${blockText(block)}\n\`\`\``;
-    if (block.type === 'mermaidBlock') return `\`\`\`mermaid\n${block.props?.diagram || ''}\n\`\`\``;
+    if (block.type === 'codeBlock') return fencedMarkdown(blockText(block), block.props?.language || '');
+    if (block.type === 'mermaidBlock') return fencedMarkdown(block.props?.diagram || '', 'mermaid');
     if (block.type === 'image') return `![${block.props?.caption || ''}](${block.props?.url || ''})`;
     if (block.type === 'divider') return '---';
     return value;
