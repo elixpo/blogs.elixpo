@@ -42,6 +42,7 @@ import {
 import { useTheme } from "../../context/ThemeContext";
 import { normalizeUrl } from "../../utils/linkHelper";
 import { confirmSubpageDelete } from "../../utils/subpageDelete";
+import { scrollBehavior } from "../../lib/scrollBehavior";
 import {
     extractMermaidFences,
     extractMermaidPaste,
@@ -3340,7 +3341,7 @@ const BlogEditor = forwardRef(function BlogEditor(
                     `[data-id="${firstId}"]`,
                 );
                 if (el)
-                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
             });
         }
     }, [editor, hideSparkle]);
@@ -4121,7 +4122,7 @@ const BlogEditor = forwardRef(function BlogEditor(
                                                 window.scrollY +
                                                 rect.top -
                                                 window.innerHeight * 0.5,
-                                            behavior: "smooth",
+                                            behavior: scrollBehavior(),
                                         });
                                     }
                                 }

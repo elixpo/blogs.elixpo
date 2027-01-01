@@ -3,14 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { clearReadingProgress, readingProgressFor } from '../utils/readingProgress';
+import { scrollBehavior } from '../lib/scrollBehavior';
 
 function resumable(value) {
   const progress = Number(value || 0);
   return progress >= 0.05 && progress < 0.9 ? progress : 0;
-}
-
-function scrollBehavior() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
 export default function ReadingResumePrompt({ blogId }) {
