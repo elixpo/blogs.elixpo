@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { streamAI, getOrCreateSession } from '../../ai/agent';
 import { EDIT_SYSTEM_PROMPT } from '../../ai/prompts';
 import { computeWordDiff, diffToBlocks, diffToKeepBlocks } from './wordDiff';
+import { scrollBehavior } from '../../lib/scrollBehavior';
 
 /**
  * AI toolbar button injected into BlockNote's native formatting toolbar.
@@ -511,7 +512,7 @@ export default function AISelectionToolbar({ editor, onTitleChange, blogId }) {
           // Scroll to diff
           requestAnimationFrame(() => {
             const firstEl = document.querySelector(`.blog-editor-wrapper [data-id="${newDiffIds[0]}"]`);
-            if (firstEl) firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (firstEl) firstEl.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
           });
         },
 

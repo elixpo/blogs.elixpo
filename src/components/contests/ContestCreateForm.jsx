@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import ContestMarkdown from './ContestMarkdown';
+import { scrollBehavior } from '../../lib/scrollBehavior';
 
 const field = 'w-full rounded-xl border border-[var(--border-default)] bg-[var(--input-bg)] px-4 py-3 text-[15px] text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent-subtle)]';
 
@@ -75,7 +76,7 @@ export default function ContestCreateForm({ organizer }) {
     setActiveStep(next);
     setFurthestStep((current) => Math.max(current, next));
     setError('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 
   async function submit(event) {
