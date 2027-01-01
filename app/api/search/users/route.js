@@ -57,7 +57,7 @@ export async function GET(request) {
                 if (fields.includes("blogs")) {
                     const bc = await db
                         .prepare(
-                            "SELECT COUNT(*) as c FROM blogs WHERE author_id = ? AND status = 'published' AND secret = 0 AND deleted_at IS NULL",
+                            "SELECT COUNT(*) as c FROM blogs b LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as WHERE b.author_id = ? AND b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL AND (o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')",
                         )
                         .bind(u.id)
                         .first();
@@ -66,7 +66,7 @@ export async function GET(request) {
                 if (fields.includes("likes")) {
                     const lc = await db
                         .prepare(
-                            "SELECT COUNT(*) as c FROM likes l JOIN blogs b ON b.id = l.blog_id WHERE b.author_id = ? AND b.secret = 0",
+                            "SELECT COUNT(*) as c FROM likes l JOIN blogs b ON b.id = l.blog_id LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as WHERE b.author_id = ? AND b.status = 'published' AND b.secret = 0 AND b.deleted_at IS NULL AND (o.id IS NULL OR LOWER(COALESCE(o.visibility, 'public')) != 'private')",
                         )
                         .bind(u.id)
                         .first();
@@ -78,6 +78,8 @@ export async function GET(request) {
         // Strip fields not requested
         const allowed = new Set(fields);
         allowed.add("id"); // always include id
+        if (allowed.has("blogs")) allowed.add("blog_count");
+        if (allowed.has("likes")) allowed.add("total_likes");
         const filtered = users.map((u) => {
             const out = {};
             for (const k of Object.keys(u)) {
