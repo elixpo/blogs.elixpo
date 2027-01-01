@@ -76,6 +76,7 @@ export async function POST(request) {
       db.prepare('DELETE FROM subpages WHERE blog_id = ?').bind(blogId),
       db.prepare('DELETE FROM blog_collab_state WHERE blog_id = ?').bind(blogId),
       db.prepare('DELETE FROM media_uploads WHERE blog_id = ?').bind(blogId),
+      db.prepare('DELETE FROM blog_versions WHERE blog_id = ?').bind(blogId),
       db.prepare('DELETE FROM blogs WHERE id = ?').bind(blogId),
     ]);
     try {

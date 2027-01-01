@@ -45,6 +45,7 @@ export async function DELETE(request, { params }) {
       db.prepare('DELETE FROM subpages WHERE blog_id = ?').bind(slugid),
       db.prepare('DELETE FROM blog_collab_state WHERE blog_id = ?').bind(slugid),
       db.prepare('DELETE FROM media_uploads WHERE blog_id = ?').bind(slugid),
+      db.prepare('DELETE FROM blog_versions WHERE blog_id = ?').bind(slugid),
       db.prepare('DELETE FROM blogs WHERE id = ?').bind(slugid),
     ]);
     try {
