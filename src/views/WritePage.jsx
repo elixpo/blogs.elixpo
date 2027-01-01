@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useSeasonalTheme } from "../themes/seasonal/SeasonalThemeProvider";
+import { scrollBehavior } from "../lib/scrollBehavior";
 import "@blocknote/core/fonts/inter.css";
 import "@blocknote/mantine/style.css";
 import "../styles/editor/editor.css";
@@ -687,7 +688,7 @@ function EditorOutline({ editorContent }) {
             top: itemRect.top - listRect.top,
             height: itemRect.height,
         });
-        item.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        item.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
     }, [activeId]);
 
     if (headings.length === 0) return null;
@@ -729,7 +730,7 @@ function EditorOutline({ editorContent }) {
                                 );
                                 if (el)
                                     el.scrollIntoView({
-                                        behavior: "smooth",
+                                        behavior: scrollBehavior(),
                                         block: "center",
                                     });
                             }}
@@ -1903,7 +1904,7 @@ export default function WritePage({ slugid }) {
         setShowPublishPanel(false);
         requestAnimationFrame(() => {
             const input = document.getElementById("lix-topic-input");
-            input?.scrollIntoView({ block: "center", behavior: "smooth" });
+            input?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
             input?.focus({ preventScroll: true });
         });
     }, []);

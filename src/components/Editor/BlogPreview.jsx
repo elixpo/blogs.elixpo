@@ -10,6 +10,7 @@ import { normalizeMermaidSource } from '../../utils/mermaidConfig';
 import { renderMermaidSvg } from '../../utils/mermaidRenderer';
 import { getLixShikiHighlighter, normalizeShikiLanguage } from '../../utils/shikiHighlighter';
 import { clearInheritedBlockTextColors } from '../../utils/blockColorNormalization';
+import { scrollBehavior } from '../../lib/scrollBehavior';
 import { normalizeLegacyChecklistBlocks } from '../../utils/checklistBlocks';
 import TopicInterestChips from '../TopicInterestChips';
 
@@ -80,9 +81,9 @@ function FloatingTOC({ headings }) {
     const containerRect = scrollContainer?.getBoundingClientRect();
     if (scrollContainer && containerRect) {
       if (itemRect.top < containerRect.top) {
-        scrollContainer.scrollBy({ top: itemRect.top - containerRect.top - 8, behavior: 'smooth' });
+        scrollContainer.scrollBy({ top: itemRect.top - containerRect.top - 8, behavior: scrollBehavior() });
       } else if (itemRect.bottom > containerRect.bottom) {
-        scrollContainer.scrollBy({ top: itemRect.bottom - containerRect.bottom + 8, behavior: 'smooth' });
+        scrollContainer.scrollBy({ top: itemRect.bottom - containerRect.bottom + 8, behavior: scrollBehavior() });
       }
     }
   }, [activeId]);
@@ -116,7 +117,7 @@ function FloatingTOC({ headings }) {
                 }}
                 onClick={(e) => {
                   e.preventDefault();
-                  document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  document.getElementById(h.id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
                 }}
               >
                 {h.isSubpage && (
@@ -910,7 +911,7 @@ export default function BlogPreview({
       link.addEventListener('click', (e) => {
         e.preventDefault();
         const id = link.getAttribute('href')?.slice(1);
-        if (id) document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (id) document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       });
     });
 
@@ -1043,7 +1044,7 @@ export default function BlogPreview({
       {showBackToTop && (
         <button
           className="preview-back-to-top"
-          onClick={() => document.getElementById('blog-preview-top')?.scrollIntoView({ behavior: 'smooth' })}
+          onClick={() => document.getElementById('blog-preview-top')?.scrollIntoView({ behavior: scrollBehavior() })}
           title="Back to top"
           aria-label="Back to the beginning of this story"
         >
