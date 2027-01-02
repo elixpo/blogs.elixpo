@@ -166,7 +166,6 @@ function loadDraft(slugid) {
 }
 
 function saveDraft(slugid, data) {
-    if (contentCorruptRef.current) return;
     try {
         // Clear any other draft keys to keep only one draft in localStorage
         const currentKey = getDraftKey(slugid);
@@ -1679,24 +1678,16 @@ export default function WritePage({ slugid }) {
                 const data = await res.json().catch(() => ({}));
                 // A load is successful only for 200 (blog data) or 404 (new blog).
                 // 500, 429, 503 and network errors block all cloud writes.
-                if (res.ok || res.status === 404) {
+                // Handle special statuses before the generic fallback so they are reachable.
+                if (res.ok) {
                     cloudLoadSucceededRef.current = true;
                     setCloudLoadError(null);
-                } else {
-                    cloudLoadSucceededRef.current = false;
-                    setCloudLoadError({
-                        status: res.status,
-                        message: data.error || `Load failed with status ${res.status}`,
-                    });
-                    setDraftLoading(false);
-                    return;
-                }
-
-                if (res.ok) {
                     cloud = data.blog || null;
                     version = data.version || null;
                 } else if (res.status === 404) {
                     // Brand-new blog — open an empty, saveable editor.
+                    cloudLoadSucceededRef.current = true;
+                    setCloudLoadError(null);
                     cloud = null;
                 } else if (res.status === 403) {
                     // Invited but not yet accepted (or view-only) — show the invite gate
@@ -1719,6 +1710,15 @@ export default function WritePage({ slugid }) {
                     // write and show a clear message. Do not modify the row.
                     contentCorruptRef.current = true;
                     setContentCorruptMessage(data.error || 'Stored content is unreadable');
+                    setDraftLoading(false);
+                    return;
+                } else {
+                    // Generic failure (500 other, 429, 503, etc.) — block cloud writes.
+                    cloudLoadSucceededRef.current = false;
+                    setCloudLoadError({
+                        status: res.status,
+                        message: data.error || `Load failed with status ${res.status}`,
+                    });
                     setDraftLoading(false);
                     return;
                 }
@@ -1856,6 +1856,7 @@ export default function WritePage({ slugid }) {
         dirtyRef.current = true;
         draftRevisionRef.current += 1;
         autoSaveTimer.current = setTimeout(() => {
+            if (contentCorruptRef.current) return;
             if (title || editorContent) {
                 saveDraft(blogId, {
                     title,
@@ -1928,29 +1929,50 @@ export default function WritePage({ slugid }) {
                 { cache: "no-store" },
             );
             const data = await res.json().catch(() => ({}));
-            if (res.ok || res.status === 404) {
+            if (res.ok) {
                 cloudLoadSucceededRef.current = true;
-                if (res.ok) {
-                    const cloudBlog = data.blog || null;
-                    const local = loadDraft(blogId);
-                    // If local and server content differ, ask which to keep.
-                    if (
-                        cloudBlog?.content &&
-                        local?.editorContent &&
-                        JSON.stringify(cloudBlog.content) !== JSON.stringify(local.editorContent)
-                    ) {
-                        setContentConflict({ local, server: cloudBlog });
-                        setRetryInProgress(false);
-                        return;
-                    }
-                    // No conflict — re-arm the load effect to populate state.
-                    setDraftLoading(true);
-                    setLoadKey((k) => k + 1);
-                } else {
-                    // 404 — brand-new blog.
-                    setDraftLoading(true);
-                    setLoadKey((k) => k + 1);
+                setCloudLoadError(null);
+                const cloudBlog = data.blog || null;
+                const local = loadDraft(blogId);
+                // If local and server content differ, ask which to keep.
+                if (
+                    cloudBlog?.content &&
+                    local?.editorContent &&
+                    JSON.stringify(cloudBlog.content) !== JSON.stringify(local.editorContent)
+                ) {
+                    setContentConflict({ local, server: cloudBlog });
+                    setRetryInProgress(false);
+                    return;
                 }
+                // No conflict — re-arm the load effect to populate state.
+                setDraftLoading(true);
+                setLoadKey((k) => k + 1);
+            } else if (res.status === 404) {
+                // Brand-new blog.
+                cloudLoadSucceededRef.current = true;
+                setCloudLoadError(null);
+                setDraftLoading(true);
+                setLoadKey((k) => k + 1);
+            } else if (res.status === 403) {
+                if (data?.invite) {
+                    setInviteGate(data.invite);
+                    setDraftLoading(false);
+                    setRetryInProgress(false);
+                    return;
+                }
+                window.location.href = "/";
+                setRetryInProgress(false);
+                return;
+            } else if (res.status === 401) {
+                window.location.href = `/sign-in?next=${encodeURIComponent("/edit/" + slugid)}`;
+                setRetryInProgress(false);
+                return;
+            } else if (res.status === 500 && data?.code === 'content_unreadable') {
+                contentCorruptRef.current = true;
+                setContentCorruptMessage(data.error || 'Stored content is unreadable');
+                setDraftLoading(false);
+                setRetryInProgress(false);
+                return;
             } else {
                 setCloudLoadError({
                     status: res.status,
@@ -1990,7 +2012,13 @@ export default function WritePage({ slugid }) {
 
     const keepServerContent = () => {
         if (!contentConflict) return;
-        const { server } = contentConflict;
+        // Clear the localStorage draft so localNewer doesn't pick local content
+        // again after reload; server content is authoritative.
+        try {
+            localStorage.removeItem(getDraftKey(blogId));
+        } catch {}
+        setEditorContent(null);
+        setEditorSeedContent(null);
         setDraftLoading(true);
         setLoadKey((k) => k + 1);
         setContentConflict(null);
@@ -2372,6 +2400,7 @@ export default function WritePage({ slugid }) {
             const latestCover = persistableCover(
                 draftDataRef.current.coverPreview,
             );
+            if (contentCorruptRef.current) return;
             saveDraft(blogId, {
                 title,
                 subtitle,
