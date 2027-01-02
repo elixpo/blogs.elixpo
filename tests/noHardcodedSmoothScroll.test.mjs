@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { join, dirname, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const srcDir = resolve(dirname(new URL(import.meta.url).pathname), '..', 'src');
+const srcDir = fileURLToPath(new URL('../src', import.meta.url));
 const smoothPattern = /behavior:\s*['"]smooth['"]/;
 
 async function* walk(dir) {
