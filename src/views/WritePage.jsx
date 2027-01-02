@@ -842,6 +842,11 @@ export default function WritePage({ slugid }) {
     const [wordCount, setWordCount] = useState(0);
     const [lastSaved, setLastSaved] = useState(null);
     const [draftLoading, setDraftLoading] = useState(true);
+    const [contentLoadFailed, setContentLoadFailed] = useState(false);
+    const contentLoadFailedRef = useRef(false);
+    useEffect(() => {
+        contentLoadFailedRef.current = contentLoadFailed;
+    }, [contentLoadFailed]);
     const [editorReady, setEditorReady] = useState(false);
     // Co-author invite gate — set when the user lands on /edit/<id> for a blog
     // they were invited to but haven't accepted (or can only view).
@@ -1316,6 +1321,8 @@ export default function WritePage({ slugid }) {
             persistLocal = true,
             respectBackoff = false,
         } = {}) => {
+            // Never autosave over a post whose stored content could not be decoded.
+            if (contentLoadFailedRef.current) return null;
             // Let an existing autosave finish before taking a new snapshot. If it
             // already saved the latest revision, publishing can reuse its timestamp.
             if (syncInFlightRef.current) {
@@ -1667,6 +1674,11 @@ export default function WritePage({ slugid }) {
                 } else if (res.status === 401) {
                     // Not signed in (middleware should catch this first) → sign-in, return here after.
                     window.location.href = `/sign-in?next=${encodeURIComponent("/edit/" + slugid)}`;
+                    return;
+                } else if (res.status === 422) {
+                    // Stored content could not be decoded; do not overwrite it via autosave.
+                    setContentLoadFailed(true);
+                    setDraftLoading(false);
                     return;
                 }
             } catch {
