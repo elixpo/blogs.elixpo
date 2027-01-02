@@ -74,10 +74,21 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403, headers: NO_STORE });
     }
 
-    // Decompress content
+    // Decompress content. A stored blob that cannot be decoded must not be
+    // handed back as raw text (the editor would then overwrite the original
+    // bytes on the next autosave), so surface it as an error instead.
     let content = blog.content;
-    try { content = decompressBlogContent(content); } catch {
-      try { content = JSON.parse(content); } catch {}
+    let contentReadable = true;
+    try { content = decompressBlogContent(content); }
+    catch {
+      try { content = JSON.parse(content); }
+      catch { contentReadable = false; }
+    }
+    if (!contentReadable) {
+      return NextResponse.json(
+        { error: 'Blog content could not be loaded' },
+        { status: 400, headers: NO_STORE },
+      );
     }
 
     // Get tags
@@ -144,10 +155,13 @@ export async function POST(request) {
 
   const body = await request.json();
   const { slugid, title, subtitle, tags, publishAs, editorContent, pageEmoji, coverPreview, coverPos, coverZoom, secret, member_only, language, region } = body;
-  const storedCover = validCoverUrl(coverPreview);
-  const posX = Number.isFinite(coverPos?.x) ? coverPos.x : 50;
-  const posY = Number.isFinite(coverPos?.y) ? coverPos.y : 50;
-  const zoom = Number.isFinite(coverZoom) ? coverZoom : 1;
+  const has = (key) => Object.prototype.hasOwnProperty.call(body || {}, key);
+  // These are finalized inside the handler once `existing` is known; placeholders
+  // keep the destructured values available for the has() checks below.
+  let storedCover = validCoverUrl(coverPreview);
+  let posX = Number.isFinite(coverPos?.x) ? coverPos.x : 50;
+  let posY = Number.isFinite(coverPos?.y) ? coverPos.y : 50;
+  let zoom = Number.isFinite(coverZoom) ? coverZoom : 1;
 
   if (!slugid) {
     return NextResponse.json({ error: 'Missing slugid' }, { status: 400 });
@@ -162,16 +176,33 @@ export async function POST(request) {
     const db = getDB();
     const now = Math.floor(Date.now() / 1000);
 
-    // Compress content before storing
-    const compressedContent = editorContent ? compressBlogContent(editorContent) : '';
-    const { excerptFromBlocks } = await import('../../../../lib/excerpt');
-    const excerpt = editorContent ? excerptFromBlocks(editorContent) : '';
-
     // Check if blog exists
-    const existing = await db.prepare('SELECT id, author_id, status, secret, member_only, language, region, published_as, deleted_at FROM blogs WHERE id = ?').bind(slugid).first();
+    const existing = await db.prepare('SELECT id, author_id, status, secret, member_only, language, region, published_as, deleted_at, cover_image_r2_key, cover_pos_x, cover_pos_y, cover_zoom, title, subtitle, page_emoji, content, excerpt FROM blogs WHERE id = ?').bind(slugid).first();
     if (existing?.deleted_at) {
       return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
     }
+
+    // Compress content before storing. When the request omits editorContent,
+    // preserve the stored body/excerpt instead of wiping them with an empty value.
+    const hasEditorContent = has('editorContent') && editorContent !== undefined;
+    const compressedContent = hasEditorContent
+      ? (editorContent ? compressBlogContent(editorContent) : '')
+      : (existing?.content ?? '');
+    const { excerptFromBlocks } = await import('../../../../lib/excerpt');
+    let excerpt;
+    if (hasEditorContent) {
+      excerpt = editorContent ? excerptFromBlocks(editorContent) : '';
+    } else {
+      excerpt = existing?.excerpt ?? '';
+    }
+
+    // Preserve omitted fields: only overwrite when the caller actually sent them.
+    if (!has('coverPreview')) storedCover = existing?.cover_image_r2_key ?? '';
+    if (!has('coverPos')) {
+      posX = existing?.cover_pos_x ?? 50;
+      posY = existing?.cover_pos_y ?? 50;
+    }
+    if (!has('coverZoom')) zoom = existing?.cover_zoom ?? 1;
     const profile = await db.prepare('SELECT locale FROM users WHERE id = ?').bind(existing?.author_id || session.userId).first();
     const discovery = contentDiscoveryMetadata({
       language: language ?? existing?.language,
@@ -182,7 +213,9 @@ export async function POST(request) {
 
     // Same lock as /publish: secret is free to toggle while the post is a draft and
     // frozen once it has been public. Autosave must never be able to flip it either.
-    const requestedSecret = (secret === true || secret === 1) ? 1 : 0;
+    const requestedSecret = has('secret')
+      ? ((secret === true || secret === 1) ? 1 : 0)
+      : (existing?.secret ? 1 : 0);
     const finalSecret = existing
       ? (existing.status === 'draft' || existing.status === 'scheduled' ? requestedSecret : (existing.secret ? 1 : 0))
       : requestedSecret;
@@ -214,7 +247,9 @@ export async function POST(request) {
     const { getLimits } = await import('../../../../lib/tiers');
     const limits = getLimits(owner?.tier);
 
-    const requestedMemberOnly = (member_only === true || member_only === 1) ? 1 : 0;
+    const requestedMemberOnly = has('member_only')
+      ? ((member_only === true || member_only === 1) ? 1 : 0)
+      : (existing?.member_only ? 1 : 0);
     const grandfatheredMemberOnly = !!existing?.member_only;
     if (requestedMemberOnly && !limits.canMarkMemberOnly && !grandfatheredMemberOnly) {
       return NextResponse.json({ error: 'Free tier authors cannot mark posts as member-only' }, { status: 403 });
@@ -228,17 +263,21 @@ export async function POST(request) {
       if (!perm.ok) return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
       // Autosave writes the row readers see, so new text on a live post is
       // queued for the content-moderation workflow (picked up on its schedule).
+      // Preserve omitted metadata: fall back to the stored row instead of defaults.
+      const finalTitle = has('title') ? (title ?? '') : (existing?.title ?? '');
+      const finalSubtitle = has('subtitle') ? (subtitle ?? '') : (existing?.subtitle ?? '');
+      const finalPageEmoji = has('pageEmoji') ? (pageEmoji ?? '') : (existing?.page_emoji ?? '');
       await db.prepare(`
         UPDATE blogs SET title = ?, subtitle = ?, content = ?, excerpt = ?, published_as = ?,
           page_emoji = ?, cover_image_r2_key = ?, cover_pos_x = ?, cover_pos_y = ?, cover_zoom = ?, secret = ?, member_only = ?, language = ?, region = ?, updated_at = ?,
           moderation_status = CASE WHEN status NOT IN ('draft', 'scheduled') THEN 'Pending' ELSE moderation_status END
         WHERE id = ?
       `).bind(
-        title || '', subtitle || '', compressedContent, excerpt, requestedTarget,
-        pageEmoji || '', storedCover, posX, posY, zoom, finalSecret, finalMemberOnly, discovery.language, discovery.region, now, slugid
+        finalTitle, finalSubtitle, compressedContent, excerpt, requestedTarget,
+        finalPageEmoji, storedCover, posX, posY, zoom, finalSecret, finalMemberOnly, discovery.language, discovery.region, now, slugid
       ).run();
       // Throttled version snapshot (≤ 1 / 5 min) so history accrues as people edit (#11 E).
-      if (compressedContent) {
+      if (hasEditorContent && compressedContent) {
         try { const { snapshotVersion } = await import('../../../../lib/blogVersions'); await snapshotVersion(db, slugid, compressedContent, { label: 'autosave', userId: session.userId, throttleSeconds: 300 }); } catch {}
       }
     } else {
@@ -259,7 +298,7 @@ export async function POST(request) {
         const { recordActivationMilestone } = await import('../../../../lib/activation');
         await recordActivationMilestone(db, session.userId, 'first_draft');
       } catch {}
-      if (compressedContent) {
+      if (hasEditorContent && compressedContent) {
         try {
           const { snapshotVersion } = await import('../../../../lib/blogVersions');
           await snapshotVersion(db, slugid, compressedContent, { label: 'draft', userId: session.userId });
