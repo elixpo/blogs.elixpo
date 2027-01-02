@@ -81,7 +81,20 @@ export async function GET(request) {
             }
         }
 
-        return NextResponse.json({ orgs });
+        const allowed = new Set(fields);
+        allowed.add("id");
+        if (allowed.has("members")) allowed.add("member_count");
+        if (allowed.has("blogs")) allowed.add("blog_count");
+        if (allowed.has("collections")) allowed.add("collection_count");
+        const filtered = orgs.map((o) => {
+            const out = {};
+            for (const k of Object.keys(o)) {
+                if (allowed.has(k)) out[k] = o[k];
+            }
+            return out;
+        });
+
+        return NextResponse.json({ orgs: filtered });
     } catch {
         return NextResponse.json({ orgs: [] });
     }
