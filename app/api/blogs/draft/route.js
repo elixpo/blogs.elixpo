@@ -75,9 +75,18 @@ export async function GET(request) {
     }
 
     // Decompress content
-    let content = blog.content;
-    try { content = decompressBlogContent(content); } catch {
-      try { content = JSON.parse(content); } catch {}
+    let content;
+    try {
+      content = decompressBlogContent(blog.content);
+    } catch {
+      try {
+        content = JSON.parse(blog.content);
+      } catch {
+        return NextResponse.json(
+          { error: 'Stored content is unreadable', code: 'content_unreadable' },
+          { status: 500, headers: NO_STORE },
+        );
+      }
     }
 
     // Get tags
@@ -162,10 +171,12 @@ export async function POST(request) {
     const db = getDB();
     const now = Math.floor(Date.now() / 1000);
 
-    // Compress content before storing
-    const compressedContent = editorContent ? compressBlogContent(editorContent) : '';
+    // Compress content before storing. editorContent: null is treated as absent
+    // (client may hold null before the editor loads); explicit "" or [] clear it.
+    const contentProvided = 'editorContent' in body && editorContent !== null;
+    const compressedContent = contentProvided ? compressBlogContent(editorContent) : null;
     const { excerptFromBlocks } = await import('../../../../lib/excerpt');
-    const excerpt = editorContent ? excerptFromBlocks(editorContent) : '';
+    const excerpt = contentProvided ? (editorContent ? excerptFromBlocks(editorContent) : '') : null;
 
     // Check if blog exists
     const existing = await db.prepare('SELECT id, author_id, status, secret, member_only, language, region, published_as, deleted_at FROM blogs WHERE id = ?').bind(slugid).first();
@@ -226,19 +237,98 @@ export async function POST(request) {
       const { canEditBlog } = await import('../../../../lib/permissions');
       const perm = await canEditBlog(db, slugid, session.userId);
       if (!perm.ok) return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
+
+      // Build a dynamic UPDATE: only fields present in the request body are written.
+      // Absent fields keep their stored value; explicit "" / [] / false clear or reset.
+      // editorContent: null is treated as absent (client may hold null before load).
+      const updates = [];
+      const values = [];
+
+      if ('title' in body) {
+        updates.push('title = ?');
+        values.push(title ?? '');
+      }
+      if ('subtitle' in body) {
+        updates.push('subtitle = ?');
+        values.push(subtitle ?? '');
+      }
+
+      let contentUpdated = false;
+      if (contentProvided) {
+        updates.push('content = ?');
+        values.push(compressedContent);
+        updates.push('excerpt = ?');
+        values.push(excerpt);
+        contentUpdated = true;
+      }
+
+      if ('pageEmoji' in body) {
+        updates.push('page_emoji = ?');
+        values.push(pageEmoji ?? '');
+      }
+      if ('coverPreview' in body) {
+        updates.push('cover_image_r2_key = ?');
+        values.push(storedCover);
+      }
+      if ('coverPos' in body && coverPos) {
+        updates.push('cover_pos_x = ?, cover_pos_y = ?');
+        values.push(posX, posY);
+      }
+      if ('coverZoom' in body) {
+        updates.push('cover_zoom = ?');
+        values.push(zoom);
+      }
+      if ('secret' in body) {
+        updates.push('secret = ?');
+        values.push(finalSecret);
+      }
+      if ('member_only' in body) {
+        updates.push('member_only = ?');
+        values.push(finalMemberOnly);
+      }
+
+      // Publication target change: only when explicitly provided and different.
+      if ('publishAs' in body && publishAs && publishAs !== storedTarget) {
+        const { isBlogOwner, requirePublishTarget } = await import('../../../../lib/api/v1/blogInput');
+        if (!(await isBlogOwner(db, existing, session.userId))) {
+          return NextResponse.json(
+            { error: 'Only the post owner can change the publication target' },
+            { status: 403 },
+          );
+        }
+        try {
+          await requirePublishTarget(db, session.userId, requestedTarget, null);
+        } catch (e) {
+          if (e?.name === 'BlogInputError') {
+            return NextResponse.json({ error: e.message }, { status: e.status || 400 });
+          }
+          throw e;
+        }
+        updates.push('published_as = ?');
+        values.push(requestedTarget);
+      }
+
+      if ('language' in body) {
+        updates.push('language = ?');
+        values.push(discovery.language);
+      }
+      if ('region' in body) {
+        updates.push('region = ?');
+        values.push(discovery.region);
+      }
+
+      updates.push('updated_at = ?');
+      values.push(now);
+
       // Autosave writes the row readers see, so new text on a live post is
       // queued for the content-moderation workflow (picked up on its schedule).
-      await db.prepare(`
-        UPDATE blogs SET title = ?, subtitle = ?, content = ?, excerpt = ?, published_as = ?,
-          page_emoji = ?, cover_image_r2_key = ?, cover_pos_x = ?, cover_pos_y = ?, cover_zoom = ?, secret = ?, member_only = ?, language = ?, region = ?, updated_at = ?,
-          moderation_status = CASE WHEN status NOT IN ('draft', 'scheduled') THEN 'Pending' ELSE moderation_status END
-        WHERE id = ?
-      `).bind(
-        title || '', subtitle || '', compressedContent, excerpt, requestedTarget,
-        pageEmoji || '', storedCover, posX, posY, zoom, finalSecret, finalMemberOnly, discovery.language, discovery.region, now, slugid
-      ).run();
+      updates.push("moderation_status = CASE WHEN status NOT IN ('draft', 'scheduled') THEN 'Pending' ELSE moderation_status END");
+
+      values.push(slugid);
+      await db.prepare(`UPDATE blogs SET ${updates.join(', ')} WHERE id = ?`).bind(...values).run();
+
       // Throttled version snapshot (≤ 1 / 5 min) so history accrues as people edit (#11 E).
-      if (compressedContent) {
+      if (contentUpdated && compressedContent) {
         try { const { snapshotVersion } = await import('../../../../lib/blogVersions'); await snapshotVersion(db, slugid, compressedContent, { label: 'autosave', userId: session.userId, throttleSeconds: 300 }); } catch {}
       }
     } else {
@@ -252,7 +342,7 @@ export async function POST(request) {
         INSERT INTO blogs (id, slug, title, subtitle, content, excerpt, author_id, published_as, status, page_emoji, cover_image_r2_key, cover_pos_x, cover_pos_y, cover_zoom, secret, member_only, language, region, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
-        slugid, slug, title || '', subtitle || '', compressedContent, excerpt,
+        slugid, slug, title || '', subtitle || '', compressedContent ?? '', excerpt ?? '',
         session.userId, requestedTarget, pageEmoji || '', storedCover, posX, posY, zoom, finalSecret, finalMemberOnly, discovery.language, discovery.region, now, now
       ).run();
       try {
