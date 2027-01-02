@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../../lib/interactionTarget';
 
 // GET — all interaction state for a blog in one call
 export async function GET(request, { params }) {
@@ -12,6 +13,9 @@ export async function GET(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const { kvCache } = await import('../../../../../lib/cache');
     const db = getDB();
+
+    const blog = await getInteractiveBlog(db, slugid, userId);
+    if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     // Public counts — cached (denormalized, single row read)
     const publicCounts = await kvCache(`v1:interactions:${slugid}`, 60, async () => {
