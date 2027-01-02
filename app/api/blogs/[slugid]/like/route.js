@@ -12,6 +12,9 @@ export async function GET(request, { params }) {
     const { getDB } = await import('../../../../../lib/cloudflare');
     const db = getDB();
 
+    const blog = await getInteractiveBlog(db, slugid, session?.userId || null);
+    if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
+
     const [countRow, liked] = await Promise.all([
       db.prepare('SELECT COUNT(*) as c FROM likes WHERE blog_id = ?').bind(slugid).first(),
       session?.userId
