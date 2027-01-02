@@ -106,7 +106,8 @@ export async function GET(request) {
       .bind(blog.author_id).first();
     const { getLimits } = await import('../../../../lib/tiers');
     const { getBlogCanonicalPath } = await import('../../../../lib/blogUrl');
-    const canonicalUrl = blog.status === 'published'
+    // Keep the reader location separate from the stored cross-post canonical.
+    const readerPath = blog.status === 'published'
       ? await getBlogCanonicalPath(db, blogId)
       : null;
 
@@ -121,7 +122,7 @@ export async function GET(request) {
         owner_avatar: author?.avatar_url || null,
         can_mark_member_only: getLimits(author?.tier).canMarkMemberOnly,
         member_only: !!blog.member_only,
-        canonical_url: canonicalUrl,
+        reader_path: readerPath,
       },
       version,
     }, { headers: NO_STORE });
