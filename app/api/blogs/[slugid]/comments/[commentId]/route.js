@@ -1,6 +1,7 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { getSession } from '../../../../../../lib/auth';
+import { getInteractiveBlog } from '../../../../../../lib/interactionTarget';
 
 // PUT — edit own comment
 export async function PUT(request, { params }) {
@@ -16,6 +17,9 @@ export async function PUT(request, { params }) {
   try {
     const { getDB } = await import('../../../../../../lib/cloudflare');
     const db = getDB();
+
+    const blog = await getInteractiveBlog(db, slugid, session.userId);
+    if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
 
     const comment = await db.prepare('SELECT user_id FROM comments WHERE id = ? AND blog_id = ?').bind(commentId, slugid).first();
     if (!comment) return NextResponse.json({ error: 'Comment not found' }, { status: 404 });
@@ -40,10 +44,12 @@ export async function DELETE(request, { params }) {
     const { getDB } = await import('../../../../../../lib/cloudflare');
     const db = getDB();
 
+    const blog = await getInteractiveBlog(db, slugid, session.userId);
+    if (!blog) return NextResponse.json({ error: 'Blog not found' }, { status: 404 });
+
     const comment = await db.prepare('SELECT user_id, parent_id FROM comments WHERE id = ? AND blog_id = ?').bind(commentId, slugid).first();
     if (!comment) return NextResponse.json({ error: 'Comment not found' }, { status: 404 });
 
-    const blog = await db.prepare('SELECT author_id FROM blogs WHERE id = ?').bind(slugid).first();
     const isOwner = comment.user_id === session.userId;
     const isBlogAuthor = blog?.author_id === session.userId;
 
