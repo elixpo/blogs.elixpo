@@ -850,6 +850,20 @@ export default function WritePage({ slugid }) {
     const [aiTitleKey, setAiTitleKey] = useState(0);
     const [blogVersion, setBlogVersion] = useState(null);
     const [lastKnownUpdatedAt, setLastKnownUpdatedAt] = useState(null);
+    // When stored content cannot be decompressed/parsed, every write is blocked
+    // and the user sees a message. The ref is used by write paths that can't
+    // rely on stale closures (saveDraft, sendBeacon, etc.).
+    const [contentCorruptMessage, setContentCorruptMessage] = useState('');
+    const contentCorruptRef = useRef(false);
+    // True once the server has responded to the load request with 200 (blog data)
+    // or 404 (brand-new blog). Stays false on network failure, 500, 429, 503.
+    // Kept in a ref so write paths always read the current value without stale
+    // closures; mirrored to state only for re-rendering the warning banner.
+    const cloudLoadSucceededRef = useRef(false);
+    const [cloudLoadError, setCloudLoadError] = useState(null);
+    const [retryInProgress, setRetryInProgress] = useState(false);
+    const [contentConflict, setContentConflict] = useState(null); // { local, server }
+    const [loadKey, setLoadKey] = useState(0); // incremented to re-trigger load
     const [userOrgs, setUserOrgs] = useState([]);
     const [collectionId, setCollectionId] = useState(null); // org collection to file under (null = org root)
     const [orgCollections, setOrgCollections] = useState([]); // collections of the selected org
@@ -1316,6 +1330,12 @@ export default function WritePage({ slugid }) {
             persistLocal = true,
             respectBackoff = false,
         } = {}) => {
+            // Block every cloud write when stored content is unreadable.
+            if (contentCorruptRef.current) return null;
+            // Do not write to the cloud before a load has succeeded (e.g. network
+            // failure, 500, 429, 503). Local offline editing via localStorage
+            // still works above.
+            if (!cloudLoadSucceededRef.current) return null;
             // Let an existing autosave finish before taking a new snapshot. If it
             // already saved the latest revision, publishing can reuse its timestamp.
             if (syncInFlightRef.current) {
@@ -1462,6 +1482,7 @@ export default function WritePage({ slugid }) {
                 event.key.toLowerCase() !== "s"
             ) return;
             event.preventDefault();
+            if (contentCorruptRef.current) return;
             if (!event.repeat) void syncToCloud({ showToast: true });
         }
         window.addEventListener("keydown", handleSaveShortcut, true);
@@ -1568,6 +1589,8 @@ export default function WritePage({ slugid }) {
     useEffect(() => {
         function handleBeforeUnload() {
             if (bypassUnloadRef.current) return;
+            if (contentCorruptRef.current) return;
+            if (!cloudLoadSucceededRef.current) return;
             const data = draftDataRef.current;
             if (data.title || data.editorContent) {
                 saveDraft(blogId, data);
@@ -1637,6 +1660,11 @@ export default function WritePage({ slugid }) {
         };
         settingsSnapshotRef.current = "";
         publishedLocationSnapshotRef.current = null;
+        // Reset blocked state when slugid changes.
+        contentCorruptRef.current = false;
+        cloudLoadSucceededRef.current = false;
+        setContentCorruptMessage("");
+        setCloudLoadError(null);
         const timer = setTimeout(async () => {
             // Resolve the URL param (slug or id) against the server, which returns the
             // canonical blog id. localStorage is keyed by that id, so look it up after.
@@ -1647,14 +1675,23 @@ export default function WritePage({ slugid }) {
                     `/api/blogs/draft?slugid=${encodeURIComponent(slugid)}&_t=${Date.now()}`,
                     { cache: "no-store" },
                 );
+                const data = await res.json().catch(() => ({}));
+                // A load is successful only for 200 (blog data) or 404 (new blog).
+                // 500, 429, 503 and network errors block all cloud writes.
+                // Handle special statuses before the generic fallback so they are reachable.
                 if (res.ok) {
-                    const data = await res.json();
+                    cloudLoadSucceededRef.current = true;
+                    setCloudLoadError(null);
                     cloud = data.blog || null;
                     version = data.version || null;
+                } else if (res.status === 404) {
+                    // Brand-new blog — open an empty, saveable editor.
+                    cloudLoadSucceededRef.current = true;
+                    setCloudLoadError(null);
+                    cloud = null;
                 } else if (res.status === 403) {
                     // Invited but not yet accepted (or view-only) — show the invite gate
                     // instead of a blank editor.
-                    const data = await res.json().catch(() => ({}));
                     if (data?.invite) {
                         setInviteGate(data.invite);
                         setDraftLoading(false);
@@ -1668,9 +1705,32 @@ export default function WritePage({ slugid }) {
                     // Not signed in (middleware should catch this first) → sign-in, return here after.
                     window.location.href = `/sign-in?next=${encodeURIComponent("/edit/" + slugid)}`;
                     return;
+                } else if (res.status === 500 && data?.code === 'content_unreadable') {
+                    // Stored content cannot be decompressed or parsed. Block every
+                    // write and show a clear message. Do not modify the row.
+                    contentCorruptRef.current = true;
+                    setContentCorruptMessage(data.error || 'Stored content is unreadable');
+                    setDraftLoading(false);
+                    return;
+                } else {
+                    // Generic failure (500 other, 429, 503, etc.) — block cloud writes.
+                    cloudLoadSucceededRef.current = false;
+                    setCloudLoadError({
+                        status: res.status,
+                        message: data.error || `Load failed with status ${res.status}`,
+                    });
+                    setDraftLoading(false);
+                    return;
                 }
             } catch {
-                /* offline or brand-new blog */
+                // Network failure — do not write to the cloud until a load succeeds.
+                cloudLoadSucceededRef.current = false;
+                setCloudLoadError({
+                    status: null,
+                    message: 'Network error — could not reach the server. Your draft is saved locally only.',
+                });
+                setDraftLoading(false);
+                return;
             }
 
             const resolvedId = cloud?.id || slugid;
@@ -1786,7 +1846,7 @@ export default function WritePage({ slugid }) {
             }, 0);
         }, 80);
         return () => clearTimeout(timer);
-    }, [slugid]);
+    }, [slugid, loadKey]);
 
     useEffect(() => {
         // Ignore the state changes from the initial load — only real edits are dirty.
@@ -1796,6 +1856,7 @@ export default function WritePage({ slugid }) {
         dirtyRef.current = true;
         draftRevisionRef.current += 1;
         autoSaveTimer.current = setTimeout(() => {
+            if (contentCorruptRef.current) return;
             if (title || editorContent) {
                 saveDraft(blogId, {
                     title,
@@ -1854,6 +1915,114 @@ export default function WritePage({ slugid }) {
         }, 15000);
         return () => clearInterval(id);
     }, [draftLoading, syncToCloud]);
+
+    // Retry loading from the server after a network failure, 500, 429, or 503.
+    // Never auto-picks local content: if local and server content differ, asks
+    // the user which to keep.
+    const retryLoad = useCallback(async () => {
+        setRetryInProgress(true);
+        setCloudLoadError(null);
+        cloudLoadSucceededRef.current = false;
+        try {
+            const res = await fetch(
+                `/api/blogs/draft?slugid=${encodeURIComponent(slugid)}&_t=${Date.now()}`,
+                { cache: "no-store" },
+            );
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                cloudLoadSucceededRef.current = true;
+                setCloudLoadError(null);
+                const cloudBlog = data.blog || null;
+                const local = loadDraft(blogId);
+                // If local and server content differ, ask which to keep.
+                if (
+                    cloudBlog?.content &&
+                    local?.editorContent &&
+                    JSON.stringify(cloudBlog.content) !== JSON.stringify(local.editorContent)
+                ) {
+                    setContentConflict({ local, server: cloudBlog });
+                    setRetryInProgress(false);
+                    return;
+                }
+                // No conflict — re-arm the load effect to populate state.
+                setDraftLoading(true);
+                setLoadKey((k) => k + 1);
+            } else if (res.status === 404) {
+                // Brand-new blog.
+                cloudLoadSucceededRef.current = true;
+                setCloudLoadError(null);
+                setDraftLoading(true);
+                setLoadKey((k) => k + 1);
+            } else if (res.status === 403) {
+                if (data?.invite) {
+                    setInviteGate(data.invite);
+                    setDraftLoading(false);
+                    setRetryInProgress(false);
+                    return;
+                }
+                window.location.href = "/";
+                setRetryInProgress(false);
+                return;
+            } else if (res.status === 401) {
+                window.location.href = `/sign-in?next=${encodeURIComponent("/edit/" + slugid)}`;
+                setRetryInProgress(false);
+                return;
+            } else if (res.status === 500 && data?.code === 'content_unreadable') {
+                contentCorruptRef.current = true;
+                setContentCorruptMessage(data.error || 'Stored content is unreadable');
+                setDraftLoading(false);
+                setRetryInProgress(false);
+                return;
+            } else {
+                setCloudLoadError({
+                    status: res.status,
+                    message: data.error || `Load failed with status ${res.status}`,
+                });
+                cloudLoadSucceededRef.current = false;
+            }
+        } catch {
+            setCloudLoadError({
+                status: null,
+                message: 'Network error — could not reach the server.',
+            });
+            cloudLoadSucceededRef.current = false;
+        } finally {
+            setRetryInProgress(false);
+        }
+    }, [slugid, blogId]);
+
+    // Content conflict resolution — user chooses which version to keep.
+    const keepLocalContent = () => {
+        if (!contentConflict) return;
+        const { local } = contentConflict;
+        setTitle(local.title || "");
+        setSubtitle(local.subtitle || "");
+        if (local.tags?.length) setTags(local.tags);
+        if (local.coverPreview) setCoverPreview(local.coverPreview);
+        if (local.coverPos) setCoverPos(local.coverPos);
+        if (Number.isFinite(local.coverZoom)) setCoverZoom(local.coverZoom);
+        if (local.pageEmoji) setPageEmoji(local.pageEmoji);
+        setEditorContent(local.editorContent);
+        setEditorSeedContent(local.editorContent);
+        setHasUnsavedEdits(true);
+        dirtyRef.current = true;
+        draftRevisionRef.current += 1;
+        setContentConflict(null);
+    };
+
+    const keepServerContent = () => {
+        if (!contentConflict) return;
+        // Clear the localStorage draft so localNewer doesn't pick local content
+        // again after reload; server content is authoritative.
+        try {
+            localStorage.removeItem(getDraftKey(blogId));
+        } catch {}
+        setEditorContent(null);
+        setEditorSeedContent(null);
+        setDraftLoading(true);
+        setLoadKey((k) => k + 1);
+        setContentConflict(null);
+    };
 
     const handleCoverSelect = (dataUrl) => {
         setCoverPreview(dataUrl);
@@ -2231,6 +2400,7 @@ export default function WritePage({ slugid }) {
             const latestCover = persistableCover(
                 draftDataRef.current.coverPreview,
             );
+            if (contentCorruptRef.current) return;
             saveDraft(blogId, {
                 title,
                 subtitle,
@@ -2690,6 +2860,16 @@ export default function WritePage({ slugid }) {
 
     const doPublish = async (targetStatus) => {
         if (!canPublishNow || publishing) return;
+        if (contentCorruptRef.current) {
+            setPublishError(contentCorruptMessage || 'Stored content is unreadable and cannot be published.');
+            setPublishing(false);
+            return;
+        }
+        if (!cloudLoadSucceededRef.current) {
+            setPublishError('Cannot publish: the server could not be reached. Please retry loading the page.');
+            setPublishing(false);
+            return;
+        }
         setPublishing(true);
         setPublishError("");
         setShowPublishMenu(false);
@@ -2874,6 +3054,16 @@ export default function WritePage({ slugid }) {
 
     const doSchedule = async () => {
         if (scheduling || !scheduleInput) return;
+        if (contentCorruptRef.current) {
+            setScheduleError(contentCorruptMessage || 'Stored content is unreadable and cannot be scheduled.');
+            setScheduling(false);
+            return;
+        }
+        if (!cloudLoadSucceededRef.current) {
+            setScheduleError('Cannot schedule: the server could not be reached. Please retry loading the page.');
+            setScheduling(false);
+            return;
+        }
         const whenMs = new Date(scheduleInput).getTime();
         if (!Number.isFinite(whenMs) || whenMs < Date.now() + 5 * 60 * 1000) {
             setScheduleError("Pick a time at least 5 minutes from now.");
@@ -2952,6 +3142,16 @@ export default function WritePage({ slugid }) {
 
     const handlePublishBeta = async () => {
         if (!title.trim() || publishing) return;
+        if (contentCorruptRef.current) {
+            setPublishError(contentCorruptMessage || 'Stored content is unreadable and cannot be published.');
+            setPublishing(false);
+            return;
+        }
+        if (!cloudLoadSucceededRef.current) {
+            setPublishError('Cannot publish: the server could not be reached. Please retry loading the page.');
+            setPublishing(false);
+            return;
+        }
         setPublishing(true);
         setShowPublishMenu(false);
         try {
@@ -3174,6 +3374,82 @@ export default function WritePage({ slugid }) {
     return (
         <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)] edit-page">
             <ContextualTipToast />
+            {/* Content corruption banner — blocks all writes */}
+            {contentCorruptRef.current && (
+                <div
+                    className="fixed inset-0 z-[1000] flex items-center justify-center"
+                    style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+                >
+                    <div
+                        className="bg-[var(--bg-surface)] border border-red-500/50 text-red-400 rounded-2xl p-6 max-w-md w-full mx-4"
+                        style={{ color: "var(--text-primary)" }}
+                    >
+                        <div className="flex items-start gap-3 mb-4">
+                            <div className="mt-0.5">
+                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3Z" />
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 className="font-semibold text-red-400 mb-1">Stored content is unreadable</h3>
+                                <p className="text-sm mb-3">
+                                    {contentCorruptMessage ||
+                                    "The server could not read this blog's stored content. All writes are blocked to prevent data loss."}
+                                </p>
+                                <p className="text-xs text-red-300/70 mb-4">
+                                    No changes have been made to the blog on the server. Refresh to retry once the issue is resolved.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {/* Cloud load error banner with Retry — shown after network failure, 500, 429, 503 */}
+            {cloudLoadError && (
+                <div
+                    className="fixed top-0 left-0 right-0 z-[1000] p-4"
+                    style={{ backgroundColor: "var(--bg-surface)" }}
+                >
+                    <div className="bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-xl p-4 max-w-2xl mx-auto"
+                        style={{ color: "var(--text-primary)" }}
+                    >
+                        <div className="flex items-start gap-3 mb-3">
+                            <div className="mt-0.5">
+                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3Z" />
+                                </svg>
+                            </div>
+                            <div>
+                                <h3 className="font-semibold text-amber-400 mb-1">Could not load from server</h3>
+                                <p className="text-sm mb-3">{cloudLoadError.message}</p>
+                                <p className="text-xs text-amber-300/70 mb-3">
+                                    Your draft is saved locally only. Cloud writes (autosave, publish) are blocked until the server is reachable again.
+                                </p>
+                                <div className="flex gap-2">
+                                    <button
+                                        onClick={retryLoad}
+                                        disabled={retryInProgress}
+                                        className="px-4 py-1.5 rounded-lg text-sm font-medium transition-colors"
+                                        style={{
+                                            backgroundColor: "#9b7bf7",
+                                            color: "white",
+                                            opacity: retryInProgress ? 0.5 : 1,
+                                        }}
+                                    >
+                                        {retryInProgress ? "Retrying…" : "Retry"}
+                                    </button>
+                                    <button
+                                        onClick={() => setCloudLoadError(null)}
+                                        className="px-4 py-1.5 rounded-lg text-sm font-medium transition-colors hover:bg-amber-500/20"
+                                    >
+                                        Dismiss
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
             {/* Header */}
             <header className="seasonal-themed-header fixed top-0 left-0 w-full h-14 border-b border-[var(--border-default)] flex items-center justify-between px-5 bg-[var(--bg-app)]/95 backdrop-blur-md z-50">
                 {/* Left: Logo + breadcrumb */}
@@ -6751,6 +7027,48 @@ export default function WritePage({ slugid }) {
                     <p className="text-[13px] text-white/60 mt-1">
                         Syncing to the cloud, this only takes a moment.
                     </p>
+                </div>
+            )}
+
+            {/* Content conflict dialog — user chooses which version to keep after retry */}
+            {contentConflict && (
+                <div
+                    className="fixed inset-0 z-[1000] flex items-center justify-center"
+                    style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+                >
+                    <div
+                        className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 max-w-md w-full mx-4"
+                        style={{ color: "var(--text-primary)" }}
+                    >
+                        <h3 className="font-semibold mb-3">Content differs between local and server</h3>
+                        <p className="text-sm mb-4">
+                            Your local draft has changes that differ from the server version. Which would you like to keep?
+                        </p>
+                        <div className="flex gap-3">
+                            <button
+                                onClick={keepLocalContent}
+                                className="flex-1 py-2 rounded-lg text-sm font-medium transition-colors"
+                                style={{
+                                    backgroundColor: "#9b7bf7",
+                                    color: "white",
+                                }}
+                            >
+                                Keep local draft
+                            </button>
+                            <button
+                                onClick={keepServerContent}
+                                className="flex-1 py-2 rounded-lg text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                            >
+                                Keep server version
+                            </button>
+                            <button
+                                onClick={() => setContentConflict(null)}
+                                className="px-4 py-2 rounded-lg text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                            >
+                                Cancel
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
