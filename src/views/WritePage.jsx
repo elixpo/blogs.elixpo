@@ -1705,7 +1705,7 @@ export default function WritePage({ slugid }) {
                         slug: cloud.slug || resolvedId,
                         publishAs: cloud.published_as || "personal",
                         collectionId: cloud.collection_id || null,
-                        url: cloud.canonical_url || "",
+                        url: cloud.reader_path || "",
                     };
                 }
                 setScheduledAt(
