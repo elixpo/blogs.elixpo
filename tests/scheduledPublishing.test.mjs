@@ -465,7 +465,7 @@ test("cron publishes only due active-author posts with full publish side effects
         const result = await res.json();
         assert.equal(result.ok, true);
         assert.equal(result.published, 2);
-        assert.ok(result.skipped >= 2, "disabled and removed author posts should be counted as skipped");
+        assert.equal(result.skipped, 0, "inactive authors are excluded before selecting the batch");
         assert.deepEqual([...result.ids].sort(), ["b-due-1", "b-due-exact"]);
 
         const due1 = await getBlog(sqlite, "b-due-1");
@@ -513,6 +513,58 @@ test("cron publishes only due active-author posts with full publish side effects
         );
     } finally {
         context.restore();
+    }
+});
+
+test("inactive authors cannot consume the cron batch or block later ticks", { skip }, async (t) => {
+    freezeClock(t);
+    withFetchStub(t);
+    process.env.CRON_SECRET = "cron-secret-value";
+    const { sqlite, context } = setup();
+    try {
+        sqlite.exec("UPDATE users SET account_status = UPPER(account_status) WHERE id IN ('u-disabled', 'u-removed')");
+        const insert = sqlite.prepare(`
+            INSERT INTO blogs (id, slug, title, author_id, published_as, status, scheduled_at)
+            VALUES (?, ?, 'Queued Story', ?, 'personal', 'scheduled', ?)
+        `);
+        for (let i = 0; i < 60; i += 1) {
+            const id = `blocked-${String(i).padStart(3, '0')}`;
+            insert.run(id, id, i % 2 ? "u-disabled" : "u-removed", NOW - 120);
+        }
+        const eligibleIds = [];
+        for (let i = 0; i < 51; i += 1) {
+            const id = `eligible-${String(i).padStart(3, '0')}`;
+            eligibleIds.push(id);
+            insert.run(id, id, "u-author", NOW - 60);
+        }
+        insert.run("not-due", "not-due", "u-author", NOW + 60);
+        insert.run("deleted-due", "deleted-due", "u-author", NOW - 180);
+        sqlite.prepare("UPDATE blogs SET deleted_at = ? WHERE id = 'deleted-due'").run(NOW - 10);
+
+        const first = await cronGet("cron-secret-value");
+        assert.equal(first.status, 200);
+        const firstBody = await first.json();
+        assert.equal(firstBody.published, 50);
+        assert.deepEqual(firstBody.ids, eligibleIds.slice(0, 50), "retain scheduled-time and id ordering within the batch cap");
+
+        const second = await cronGet("cron-secret-value");
+        const secondBody = await second.json();
+        assert.equal(secondBody.published, 1);
+        assert.deepEqual(secondBody.ids, eligibleIds.slice(50));
+        assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM blogs WHERE id LIKE 'blocked-%' AND status = 'scheduled'").get().n, 60);
+        assert.equal((await getBlog(sqlite, "not-due")).status, "scheduled");
+        assert.equal((await getBlog(sqlite, "deleted-due")).status, "scheduled");
+
+        // Excluded posts become eligible again after their author is reactivated.
+        sqlite.exec("UPDATE users SET account_status = 'active' WHERE id = 'u-disabled'");
+        const reactivated = await cronGet("cron-secret-value");
+        assert.equal((await reactivated.json()).published, 30);
+        assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM blogs WHERE id LIKE 'blocked-%' AND status = 'scheduled'").get().n, 30);
+        assert.equal((await (await cronGet("cron-secret-value")).json()).published, 0);
+    } finally {
+        await context.settle();
+        context.restore();
+        sqlite.close();
     }
 });
 
