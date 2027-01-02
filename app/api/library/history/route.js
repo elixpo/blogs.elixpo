@@ -28,11 +28,19 @@ export async function GET(request) {
       FROM read_history rh
       JOIN blogs b ON b.id = rh.blog_id
       JOIN users u ON u.id = b.author_id
+      LEFT JOIN orgs o ON ('org:' || o.id) = b.published_as
       WHERE rh.user_id = ?
         AND b.status IN ('published', 'unlisted') AND b.deleted_at IS NULL
+        AND (
+          b.published_as IS NULL OR b.published_as = 'personal'
+          OR o.id IS NULL
+          OR LOWER(COALESCE(o.visibility, 'public')) != 'private'
+          OR o.owner_id = ?
+          OR EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id = ?)
+        )
       ORDER BY rh.read_at DESC
       LIMIT ? OFFSET ?
-    `).bind(session.userId, limit, offset).all();
+    `).bind(session.userId, session.userId, session.userId, limit, offset).all();
 
     return NextResponse.json({ history: result?.results || [], page, hasMore: (result?.results || []).length === limit });
   } catch {
